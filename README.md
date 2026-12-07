@@ -41,6 +41,8 @@ The interface is in Spanish. The labels quoted below are the ones you will see o
 
 VoiceNest runs on Windows 10 and 11, x64.
 
+**From a release.** Download `VoiceNest-Setup-x64.exe` from the [latest release](https://github.com/Mezosky/VoiceNest/releases/latest) and run it.
+
 **From GitHub Actions.** Open the **Actions** tab, pick the latest **VoiceNest para Windows** run and download the **VoiceNest-Windows-x64** artifact. It contains `VoiceNest-Setup-x64.exe`.
 
 **From source.** You need:

@@ -49,3 +49,22 @@ jobs:
             dist/VoiceNest-Setup-x64.exe
             Cargo.lock
           if-no-files-found: error
+  # Al publicar una etiqueta vX.Y.Z, el instalador recién compilado se adjunta a su release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VoiceNest-Windows-x64
+      - name: Adjuntar el instalador al release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VoiceNest $TAG" --generate-notes
+          gh release upload "$TAG" dist/VoiceNest-Setup-x64.exe --repo "$GITHUB_REPOSITORY" --clobber
