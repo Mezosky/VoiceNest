@@ -57,14 +57,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: VoiceNest-Windows-x64
+          path: build
       - name: Adjuntar el instalador al release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "VoiceNest $TAG" --generate-notes
-          gh release upload "$TAG" dist/VoiceNest-Setup-x64.exe --repo "$GITHUB_REPOSITORY" --clobber
+          # Las notas salen de docs/releases/<etiqueta>.md si existe; si no, GitHub las genera.
+          notes="docs/releases/$TAG.md"
+          if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "VoiceNest $TAG" "$@"
+          gh release upload "$TAG" build/dist/VoiceNest-Setup-x64.exe --clobber
