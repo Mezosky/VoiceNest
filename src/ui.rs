@@ -1,5 +1,6 @@
 mod bird;
 mod style;
+mod toast;
 mod tray;
 mod views;
 use style::*;
@@ -53,6 +54,7 @@ fn first_name() -> String {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply(&cc.egui_ctx);
+        toast::start();
         let mut app = Self {
             page: Page::Lobby, name: first_name(),
             title: "General".into(), ip: String::new(), rooms: Vec::new(), searching: None,
@@ -85,7 +87,12 @@ impl App {
         self.chat = self.log.as_ref().map(|(path, _)| history::load(path)).unwrap_or_default();
         if let (Some((_, saved)), Some(last)) = (&mut self.log, self.chat.last()) { *saved = last.at; }
         let result = (|| -> anyhow::Result<_> {
-            let s = Session::open_with_history(role, self.name.trim(), self.chat.clone(), Some(Box::new(tray::alert)))?;
+            let s = Session::open_with_history(role, self.name.trim(), self.chat.clone(), Some(Box::new(|line| {
+                // Solo avisa si VoiceNest no es la ventana que se está usando.
+                if tray::in_front() { return; }
+                toast::show(&line.name, &line.text);
+                tray::alert();
+            })))?;
             s.audio.meters.muted.store(self.muted, Relaxed);
             let (tx, rx) = bounded(2);
             let audio = Audio::start(s.audio.clone(), &self.input, &self.output, self.delay, tx)?;

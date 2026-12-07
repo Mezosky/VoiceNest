@@ -77,7 +77,7 @@ pub struct AudioPort {
 }
 
 /// Aviso de un mensaje ajeno recién llegado. Se llama desde el hilo de la sala.
-pub type Notice = Box<dyn Fn() + Send>;
+pub type Notice = Box<dyn Fn(&ChatLine) + Send>;
 
 pub enum Role {
     Host { room: String, port: u16 },
@@ -160,9 +160,8 @@ fn send(sock: &UdpSocket, dest: SocketAddr, kind: u8, key: u64, seat: u8, sequen
 
 impl Link {
     fn deliver(&self, line: ChatLine, own: u8) {
-        let mine = line.seat == own;
+        if let (false, Some(notice)) = (line.seat == own, &self.notice) { notice(&line); }
         let _ = self.chat.send(line);
-        if let (false, Some(notice)) = (mine, &self.notice) { notice(); }
     }
 
     fn play(&self, m: Message<'_>, seat: u8) {

@@ -56,7 +56,7 @@ fn chat_reaches_everyone_in_order_and_late_guests_get_the_history() {
     let notices = Arc::new(AtomicUsize::new(0));
     let count = notices.clone();
     let host = Session::open_with_history(Role::Host { room: "Chat".into(), port: 0 }, "Ana", vec![old],
-        Some(Box::new(move || { count.fetch_add(1, Relaxed); }))).unwrap();
+        Some(Box::new(move |line| { assert_eq!(line.name, "Bea"); count.fetch_add(1, Relaxed); }))).unwrap();
     let addr: SocketAddr = (Ipv4Addr::LOCALHOST, host.addr.port()).into();
     let b = Session::open(Role::Guest(addr), "Bea").unwrap();
     until(|| b.status.lock().unwrap().seat.is_some());

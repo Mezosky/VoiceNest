@@ -25,7 +25,7 @@ VoiceNest does the obvious thing instead: one PC opens a room, the others see it
 - **Rooms that find themselves.** Open rooms show up in the sidebar of every PC on the network. Up to eight people per room.
 - **Low-latency voice.** Uncompressed 48 kHz audio in 5 ms frames, with a 5, 10 or 20 ms playback buffer depending on your network.
 - **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
-- **Notifications.** An unread counter in the sidebar and the window title, and a flashing taskbar button when someone writes while you are in the game.
+- **Notifications.** When someone writes while you are in the game, a small card pops up in the corner of the screen with who wrote and what they said. Click it to open VoiceNest. There is also an unread counter in the sidebar and a flashing taskbar button.
 - **Per-person volume.** Click an avatar to turn someone up or down, just for you.
 - **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
 - **Two birds.** When the app opens, one of them sings to the other. Click to skip it.
@@ -87,6 +87,7 @@ To change device or buffer, leave the room and join again.
 
 ## Troubleshooting
 
+- **The message card does not show over a game.** Games in exclusive fullscreen cover every other window. Switch the game to borderless or windowed mode.
 - **Windows Firewall asks for permission.** Allow VoiceNest on **private** networks. The host listens on **UDP 51084**; guests use a temporary local port.
 - **The room never shows up, even by IP.** Guest Wi-Fi networks often isolate clients from each other, which blocks direct connections. Use the main network.
 - **Nobody hears you.** Check that Windows allows desktop apps to use the microphone, under Privacy settings.
