@@ -25,7 +25,8 @@ impl App {
             for (seat, name) in &s.names {
                 let (r, _) = row(ui, 28.0, false, false);
                 let glow = self.glow[*seat as usize];
-                avatar(ui.painter(), pos2(r.left() + 46.0, r.center().y), 9.0, name, *seat as usize, glow);
+                let photo = self.photo(&s.faces[*seat as usize]);
+                avatar(ui.painter(), pos2(r.left() + 46.0, r.center().y), 9.0, name, *seat as usize, glow, photo.as_ref());
                 let color = if glow > 0.5 { INK } else { SOFT };
                 text(ui.painter(), r, pos2(r.left() + 64.0, r.center().y), Align2::LEFT_CENTER, name, 13.0, color);
             }
@@ -39,25 +40,56 @@ impl App {
                 });
             });
             let mut join = None;
-            for (addr, title) in &self.rooms {
+            for (addr, title, locked) in &self.rooms {
                 let (r, resp) = row(ui, 34.0, false, true);
                 bars(ui.painter(), pos2(r.left() + 18.0, r.center().y), 15.0, SOFT);
-                text(ui.painter(), r, pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, title, 14.0, INK);
-                if resp.on_hover_text(format!("Entrar · {}", addr.ip())).clicked() { join = Some(*addr); }
+                text(ui.painter(), r.with_max_x(r.right() - if *locked { 28.0 } else { 6.0 }), pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, title, 14.0, INK);
+                if *locked { style::icon(ui.painter(), pos2(r.right() - 16.0, r.center().y), 13.0, Icon::Lock, SOFT); }
+                let hint = if *locked { "Entrar con clave" } else { "Entrar" };
+                if resp.on_hover_text(format!("{hint} · {}", addr.ip())).clicked() { join = Some(*addr); }
             }
-            if let Some(addr) = join { self.open(Role::Guest(addr)); }
             if self.rooms.is_empty() {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     note(ui, if self.searching.is_some() { "Buscando…" } else { "Ninguna sala abierta" });
                 });
             }
+            // Las salas guardadas se recuerdan por su IP; se entra con un clic aunque no salgan en la búsqueda.
+            if !self.saved.is_empty() {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| { ui.add_space(8.0); section(ui, "GUARDADAS"); });
+            }
+            let mut forget = None;
+            for (index, (ip, title)) in self.saved.iter().enumerate() {
+                let (r, resp) = row(ui, 34.0, false, true);
+                style::icon(ui.painter(), pos2(r.left() + 18.0, r.center().y), 15.0, Icon::Star, tint(STRAW, 0.8));
+                text(ui.painter(), r.with_max_x(r.right() - 30.0), pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, title, 14.0, INK);
+                let cross = Rect::from_center_size(pos2(r.right() - 16.0, r.center().y), Vec2::splat(24.0));
+                let remove = ui.interact(cross, ui.id().with(("olvidar", index)), Sense::click());
+                if ui.rect_contains_pointer(r) { style::icon(ui.painter(), cross.center(), 15.0, Icon::Close, if remove.hovered() { BERRY } else { SOFT }); }
+                if remove.on_hover_text("Quitar de guardadas").clicked() { forget = Some(index); }
+                else if resp.on_hover_text(format!("Entrar · {ip}")).clicked() { join = Some((*ip, PORT).into()); }
+            }
+            if let Some(index) = forget { self.saved.remove(index); self.write_saved(); }
+            if let Some(addr) = join { self.join(addr); }
         }
 
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(34.0, 40.0), Sense::hover());
-                avatar(ui.painter(), r.center(), 15.0, &self.name, s.seat.unwrap_or(0) as usize, 0.0);
+                // Tu avatar: al pulsarlo se elige o se quita la foto de perfil.
+                let (r, me) = ui.allocate_exact_size(vec2(34.0, 40.0), Sense::click());
+                let face = self.face.clone();
+                let photo = self.photo(&face);
+                avatar(ui.painter(), r.center(), 15.0, &self.name, s.seat.unwrap_or(0) as usize, 0.0, photo.as_ref());
+                let popup = me.id.with("emergente");
+                if me.clicked() { ui.memory_mut(|m| m.toggle_popup(popup)); }
+                let me = me.on_hover_text("Foto de perfil");
+                egui::popup_above_or_below_widget(ui, popup, &me, egui::AboveOrBelow::Above, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    ui.set_min_width(150.0);
+                    let item = |ui: &mut Ui, label: &str, color: C| ui.add(egui::Button::new(RichText::new(label).size(13.0).color(color)).frame(false)).clicked();
+                    if item(ui, if face.is_some() { "Cambiar foto…" } else { "Elegir foto…" }, INK) { self.pick_photo(); }
+                    if face.is_some() && item(ui, "Quitar foto", SOFT) { self.set_photo(None); }
+                });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let selected = self.page == Page::Settings;
                     if icon_button(ui, 30.0, Icon::Sliders, "Ajustes de audio", if selected { STRAW } else { SOFT }, None) {
@@ -123,10 +155,14 @@ impl App {
             field(ui, "IPv4 del anfitrión");
             input(ui, &mut self.ip, "192.168.1.20", 15);
         }
+        field(ui, if create { "Clave (opcional)" } else { "Clave, si la sala tiene" });
+        let key = ui.add(egui::TextEdit::singleline(&mut self.key).password(true).desired_width(288.0).char_limit(40).margin(egui::Margin::symmetric(10, 8)));
+        let enter = key.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(14.0);
-        if button(ui, if create { "Abrir sala" } else { "Conectar" }, true) {
-            if create { self.open(Role::Host { room: self.title.trim().to_owned(), port: PORT }); }
-            else if let Ok(ip) = self.ip.trim().parse::<Ipv4Addr>() { self.open(Role::Guest((ip, PORT).into())); }
+        if button(ui, if create { "Abrir sala" } else { "Conectar" }, true) || enter {
+            let password = self.key.clone();
+            if create { self.open(Role::Host { room: self.title.trim().to_owned(), port: PORT, password }); }
+            else if let Ok(ip) = self.ip.trim().parse::<Ipv4Addr>() { self.open(Role::Guest { host: (ip, PORT).into(), password }); }
             else { self.error = "Introduce una IPv4 válida, por ejemplo 192.168.1.20.".into(); }
         }
     }
@@ -167,7 +203,14 @@ impl App {
                             m.capture_block_us.load(Relaxed) as f32 / 1000.0, m.playback_block_us.load(Relaxed) as f32 / 1000.0,
                             m.gaps.load(Relaxed), m.drops.load(Relaxed)));
                 }
-                if s.seat != Some(0) { return; }
+                if s.seat != Some(0) {
+                    // Quien entra como invitado puede guardar la sala para volver con un clic.
+                    if s.seat.is_none() { return; }
+                    let saved = self.is_saved();
+                    let (kind, hint, color) = if saved { (Icon::Star, "Quitar de guardadas", STRAW) } else { (Icon::StarOff, "Guardar esta sala", SOFT) };
+                    if icon_button(ui, 28.0, kind, hint, color, None) { self.toggle_saved(&s.room); }
+                    return;
+                }
                 for ip in self.ips.iter().rev() {
                     let copied = self.copied.as_ref().is_some_and(|(v, at)| v == ip && at.elapsed() < Duration::from_millis(1400));
                     let label = RichText::new(if copied { "Copiada" } else { ip }).size(12.5).color(if copied { EGG } else { SOFT });
@@ -187,7 +230,8 @@ impl App {
             let (line, col) = (i / per_row, i % per_row);
             let c = area.left_top() + vec2(col as f32 * cell.x + 30.0, line as f32 * cell.y + 38.0);
             let clip = Rect::from_min_size(c - vec2(34.0, 30.0), cell - vec2(6.0, 0.0));
-            avatar(ui.painter(), c, 24.0, name, *seat as usize, self.glow[*seat as usize]);
+            let photo = self.photo(&s.faces[*seat as usize]);
+            avatar(ui.painter(), c, 24.0, name, *seat as usize, self.glow[*seat as usize], photo.as_ref());
             if Some(*seat) == s.seat {
                 text(ui.painter(), clip, c + vec2(0.0, 40.0), Align2::CENTER_CENTER, "tú", 12.5, SOFT);
                 continue;
@@ -204,7 +248,8 @@ impl App {
             let who = ui.interact(Rect::from_center_size(c, Vec2::splat(52.0)), id, Sense::click());
             let popup = id.with("emergente");
             if who.clicked() { ui.memory_mut(|m| m.toggle_popup(popup)); }
-            let who = who.on_hover_text("Ajustar volumen");
+            let hosting = s.seat == Some(0);
+            let who = who.on_hover_text(if hosting { "Volumen y expulsar" } else { "Ajustar volumen" });
             egui::popup_below_widget(ui, popup, &who, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                 ui.set_min_width(210.0);
                 ui.spacing_mut().slider_width = 150.0;
@@ -214,6 +259,13 @@ impl App {
                 ui.label(RichText::new(format!("Volumen de {name}")).size(12.5).color(SOFT));
                 if ui.add(egui::Slider::new(&mut volume, 0..=voicenest::mixer::MAX_VOLUME).suffix(" %").trailing_fill(true)).changed() {
                     room.audio.meters.set_volume(*seat, volume);
+                }
+                // Solo quien abrió la sala puede sacar a alguien.
+                if hosting {
+                    ui.separator();
+                    let out = ui.add(egui::Button::new(RichText::new("Expulsar de la sala").size(13.0).color(BERRY)).frame(false))
+                        .on_hover_text("No podrá volver hasta que abras la sala de nuevo");
+                    if out.clicked() { room.kick(*seat); ui.memory_mut(|m| m.close_popup()); }
                 }
             });
         }
