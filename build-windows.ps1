@@ -24,11 +24,17 @@ try {
         & cargo generate-lockfile
         if ($LASTEXITCODE -ne 0) { throw 'No se pudieron resolver las dependencias.' }
     }
+    # Compilando una etiqueta vX.Y.Z, esa es la versión de la app y del instalador; así sabe si hay una más nueva.
+    $define = @()
+    if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)$') {
+        $env:VOICENEST_VERSION = $Matches[1]
+        $define = @("/DVersion=$($Matches[1])")
+    }
     & cargo test --locked --target $target
     if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de VoiceNest.' }
     & cargo build --locked --release --target $target
     if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación.' }
-    & $IsccPath 'installer\VoiceNest.iss'
+    & $IsccPath @define 'installer\VoiceNest.iss'
     if ($LASTEXITCODE -ne 0) { throw 'Falló la creación del instalador.' }
     Get-Item 'dist\VoiceNest-Setup-x64.exe'
 } finally { Pop-Location }

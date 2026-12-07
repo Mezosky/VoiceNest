@@ -1,6 +1,7 @@
 pub mod history;
 pub mod mixer;
 pub mod room;
+pub mod update;
 mod wire;
 
 pub const RATE: usize = 48_000;

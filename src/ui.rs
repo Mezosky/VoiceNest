@@ -2,6 +2,7 @@ mod bird;
 mod style;
 mod toast;
 mod tray;
+mod update;
 mod views;
 use style::*;
 use crate::audio::{self, Audio};
@@ -35,6 +36,7 @@ pub struct App {
     /// Archivo del historial de la sala actual y hora del último mensaje ya guardado.
     log: Option<(PathBuf, u64)>,
     _tray: Option<tray::Tray>,
+    updater: update::Updater,
     /// Segundos de la entrada de egui en que empezó la apertura; `None` cuando ya terminó.
     splash: Option<f64>,
 }
@@ -64,6 +66,7 @@ impl App {
             glow: [0.0; SEATS], copied: None, ctx: cc.egui_ctx.clone(),
             chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None, heard: Default::default(),
             _tray: tray::Tray::new(cc, ICON.to_vec()),
+            updater: update::Updater::start(&cc.egui_ctx),
             splash: Some(f64::NAN),
         };
         app.search(); app

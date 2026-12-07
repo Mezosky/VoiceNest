@@ -1,8 +1,13 @@
 ; Compilar desde build-windows.ps1 para Windows x64.
+; La versión llega desde build-windows.ps1 cuando se compila una etiqueta vX.Y.Z.
+#ifndef Version
+  #define Version "0.1.1"
+#endif
+
 [Setup]
 AppId={{2BCEF0C4-180A-4622-B39E-52DA26194CCA}
 AppName=VoiceNest
-AppVersion=0.1.0
+AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\VoiceNest
 DefaultGroupName=VoiceNest
 DisableProgramGroupPage=yes
@@ -31,3 +36,11 @@ Name: "{group}\VoiceNest"; Filename: "{app}\VoiceNest.exe"; IconFilename: "{app}
 
 [Run]
 Filename: "{app}\VoiceNest.exe"; Description: "{cm:LaunchProgram,VoiceNest}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde la propia app (instalación silenciosa con /relanzar=1), VoiceNest vuelve a abrirse.
+Filename: "{app}\VoiceNest.exe"; Flags: nowait; Check: Relanzar
+
+[Code]
+function Relanzar: Boolean;
+begin
+  Result := ExpandConstant('{param:relanzar|0}') = '1';
+end;
