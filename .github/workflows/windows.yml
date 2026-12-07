@@ -1,0 +1,51 @@
+name: VoiceNest para Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seleccionar Rust estable
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup override set stable
+      - name: Preparar Inno Setup
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Probar, compilar y empaquetar
+        shell: pwsh
+        run: ./build-windows.ps1
+      - name: Probar instalación y desinstalación por usuario
+        shell: pwsh
+        run: |
+          $installRoot = Join-Path $env:RUNNER_TEMP 'VoiceNest-install-test'
+          $setup = Resolve-Path 'dist/VoiceNest-Setup-x64.exe'
+          $flags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installRoot`"")
+          $p = Start-Process -FilePath $setup -ArgumentList $flags -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Instalación fallida ($($p.ExitCode))" }
+          $installed = Join-Path $installRoot 'VoiceNest.exe'
+          $source = 'target/x86_64-pc-windows-msvc/release/voicenest.exe'
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash $source).Hash) { throw 'El binario instalado difiere' }
+          $p = Start-Process (Join-Path $installRoot 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path $installed)) { throw 'Falló la desinstalación' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceNest-Windows-x64
+          path: |
+            dist/VoiceNest-Setup-x64.exe
+            Cargo.lock
+          if-no-files-found: error
