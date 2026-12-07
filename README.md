@@ -93,7 +93,7 @@ To change device or buffer, leave the room and join again.
 - **Windows Firewall asks for permission.** Allow VoiceNest on **private** networks. The host listens on **UDP 51084**; guests use a temporary local port.
 - **The room never shows up, even by IP.** Guest Wi-Fi networks often isolate clients from each other, which blocks direct connections. Use the main network.
 - **Nobody hears you.** Check that Windows allows desktop apps to use the microphone, under Privacy settings.
-- **Audio crackles on Wi-Fi.** Switch the buffer to **Wi-Fi · 20 ms**.
+- **Voices sound robotic or crackle.** Frames are arriving later than the buffer allows. VoiceNest lengthens the buffer by itself after the first late frames; hover over the buffer figure in the room to see how much it added. If it keeps happening on Wi-Fi, start from **Wi-Fi · 20 ms**.
 
 ## How it works
 
@@ -101,8 +101,8 @@ To change device or buffer, leave the room and join again.
 
 - CPAL opens the microphone and the output through WASAPI. VoiceNest uses each device's default format, mixes input channels down to mono and resamples to 48 kHz. It asks for a 5 ms period when the device reports a compatible range, and falls back to the default buffer otherwise.
 - Each voice datagram carries 240 samples of 16-bit PCM, a sequence number and the speaker's seat. That is 5 ms of audio and about 0.77 Mbit/s of PCM per stream. The host relays each voice to the other participants.
-- The receiver reorders each stream separately and mixes the voices for playback. The default **Ethernet** profile reserves 10 ms for arrival jitter. **Mínimo** tries a single frame (5 ms) and has less margin for late packets. **Wi-Fi** reserves 20 ms. Queues are bounded and the audio thread never waits on the network.
-- The top right of a room shows the round-trip time and the buffer. Hover over it for the rest:
+- The receiver reorders each stream separately and mixes the voices for playback. The buffer you pick is a starting point: when a frame misses its turn, the mixer waits one turn for it, and if frames keep arriving late it grows the buffer in 5 ms steps. After 15 quiet seconds it gives a step back. A lost frame is covered by the previous one, fading out, instead of a hard cut, and a sender whose sound card runs slightly fast is trimmed one frame at a time. The default **Ethernet** profile reserves 10 ms for arrival jitter. **Mínimo** tries a single frame (5 ms) and has less margin for late packets. **Wi-Fi** reserves 20 ms. Queues are bounded and the audio thread never waits on the network.
+- The top right of a room shows the round-trip time and the buffer in use, including what the mixer added. Hover over it for the rest:
   - **RTT**: round trip from the guest to the host.
   - **Bloques de audio**: milliseconds of samples in the last delivery from the microphone and to the output.
   - **Tramas ausentes**: playback intervals where a speaker's expected frame was missing.
