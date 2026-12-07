@@ -134,7 +134,7 @@ impl App {
                 ui.selectable_value(&mut self.delay, 2, "Ethernet · 10 ms");
                 ui.selectable_value(&mut self.delay, 4, "Wi-Fi · 20 ms");
             });
-            note(ui, "Un búfer más largo tolera mejor las variaciones de llegada.");
+            note(ui, "Es el punto de partida: si la red empeora, el búfer se alarga solo y vuelve a acortarse después.");
         });
     }
 
@@ -146,10 +146,13 @@ impl App {
                 if let Some(room) = &self.session {
                     let m = &room.audio.meters;
                     let rtt = s.rtt_ms.map(|r| format!("RTT {r:.1} ms  ·  ")).unwrap_or_default();
-                    ui.add(egui::Label::new(RichText::new(format!("{rtt}búfer {} ms", self.delay * 5)).size(11.5).color(tint(SOFT, 0.6)))
+                    let cushion = m.cushion_ms.load(Relaxed);
+                    let buffer = self.delay as u32 * 5 + cushion;
+                    ui.add(egui::Label::new(RichText::new(format!("{rtt}búfer {buffer} ms")).size(11.5).color(tint(SOFT, 0.6)))
                         .sense(Sense::hover()))
                         .on_hover_text(format!(
-                            "Bloques de audio: entrada {:.1} ms · salida {:.1} ms\nTramas ausentes: {}\nDescartes locales: {}",
+                            "Búfer elegido {} ms + {cushion} ms añadidos por la red\nBloques de audio: entrada {:.1} ms · salida {:.1} ms\nTramas ausentes: {}\nDescartes locales: {}",
+                            self.delay * 5,
                             m.capture_block_us.load(Relaxed) as f32 / 1000.0, m.playback_block_us.load(Relaxed) as f32 / 1000.0,
                             m.gaps.load(Relaxed), m.drops.load(Relaxed)));
                 }

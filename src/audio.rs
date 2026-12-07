@@ -139,6 +139,7 @@ where T: SizedSample + FromSample<f32> {
                     }
                     for seat in 0..voicenest::SEATS { mixer.set_volume(seat, port.meters.volume(seat as u8)); }
                     port.meters.gaps.fetch_add(mixer.render(&mut pcm), Relaxed);
+                    port.meters.cushion_ms.store(mixer.cushion_ms(), Relaxed);
                     index = 0;
                 }
                 prev = next;

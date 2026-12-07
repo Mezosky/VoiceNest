@@ -43,6 +43,8 @@ pub struct Meters {
     pub muted: AtomicBool,
     pub capture_block_us: AtomicU32,
     pub playback_block_us: AtomicU32,
+    /// Milisegundos que la mezcla ha añadido por su cuenta al búfer elegido.
+    pub cushion_ms: AtomicU32,
     activity: [AtomicU64; SEATS],
     /// Volumen de cada asiento como diferencia respecto al 100 %, para que el valor inicial sea cero.
     trim: [AtomicI32; SEATS],
