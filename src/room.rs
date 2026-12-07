@@ -3,17 +3,29 @@ use crate::wire::{self, Message, MAX};
 use crate::{Frame, PORT, SEATS};
 use crossbeam_channel::{bounded, select, tick, Receiver, Sender};
 use crossbeam_queue::ArrayQueue;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const HEARTBEAT: Duration = Duration::from_millis(750);
 const TIMEOUT: Duration = Duration::from_secs(5);
 const ANY: Ipv4Addr = Ipv4Addr::UNSPECIFIED;
+/// Mensajes que el anfitrión conserva para quien entra más tarde.
+pub const HISTORY: usize = 200;
+const BATCH: usize = 64;
+
+/// Un mensaje de chat. `at` es la hora del anfitrión en ms Unix y crece con cada mensaje.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatLine {
+    pub at: u64,
+    pub seat: u8,
+    pub name: String,
+    pub text: String,
+}
 
 #[derive(Clone, Default)]
 pub struct Status {
@@ -56,6 +68,9 @@ pub struct AudioPort {
     pub meters: Arc<Meters>,
 }
 
+/// Aviso de un mensaje ajeno recién llegado. Se llama desde el hilo de la sala.
+pub type Notice = Box<dyn Fn() + Send>;
+
 pub enum Role {
     Host { room: String, port: u16 },
     Guest(SocketAddr),
@@ -65,6 +80,9 @@ pub struct Session {
     pub audio: AudioPort,
     pub status: Arc<Mutex<Status>>,
     pub addr: SocketAddr,
+    /// Mensajes de chat en orden, incluidos los propios una vez confirmados.
+    pub chat: Receiver<ChatLine>,
+    say: Sender<String>,
     stop: Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
@@ -79,7 +97,17 @@ impl Drop for Session {
 fn invalid(text: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, text) }
 
 impl Session {
-    pub fn open(role: Role, name: &str) -> io::Result<Self> {
+    pub fn open(role: Role, name: &str) -> io::Result<Self> { Self::open_with_history(role, name, Vec::new(), None) }
+
+    /// Envía un mensaje de chat. Devuelve `false` si está vacío o supera el límite.
+    pub fn say(&self, text: &str) -> bool {
+        let text = text.trim();
+        wire::text(text.as_bytes()).is_some() && self.say.send(text.to_owned()).is_ok()
+    }
+
+    /// Como `open`; el anfitrión arranca con `history` para que la sala recuerde su chat,
+    /// y `notice` avisa de cada mensaje de otra persona.
+    pub fn open_with_history(role: Role, name: &str, history: Vec<ChatLine>, notice: Option<Notice>) -> io::Result<Self> {
         if wire::name(name.as_bytes()).is_none() { return Err(invalid("El nombre debe ocupar entre 1 y 40 bytes.")); }
         let bind_port = match &role {
             Role::Host { room, port } => {
@@ -93,14 +121,16 @@ impl Session {
         let addr = sock.local_addr()?;
         let (capture, frames) = bounded(3);
         let (stop, quit) = bounded(1);
+        let (say, says) = crossbeam_channel::unbounded();
+        let (chat_tx, chat) = crossbeam_channel::unbounded();
         let status = Arc::new(Mutex::new(Status::default()));
         let audio = AudioPort { capture, playback: Arc::new(ArrayQueue::new(64)), meters: Arc::new(Meters::default()) };
-        let link = Link { sock, status: status.clone(), playback: audio.playback.clone(), meters: audio.meters.clone() };
+        let link = Link { sock, status: status.clone(), playback: audio.playback.clone(), meters: audio.meters.clone(), chat: chat_tx, notice };
         let user = name.to_owned();
         let worker = thread::Builder::new().name("voicenest-room".into()).spawn(move || {
-            if let Err(e) = run(&link, role, user, frames, quit) { link.status.lock().unwrap().error = Some(e.to_string()); }
+            if let Err(e) = run(&link, role, user, history, frames, says, quit) { link.status.lock().unwrap().error = Some(e.to_string()); }
         })?;
-        Ok(Self { audio, status, addr, stop, worker: Some(worker) })
+        Ok(Self { audio, status, addr, chat, say, stop, worker: Some(worker) })
     }
 }
 
@@ -110,6 +140,8 @@ struct Link {
     status: Arc<Mutex<Status>>,
     playback: Arc<ArrayQueue<Voice>>,
     meters: Arc<Meters>,
+    chat: Sender<ChatLine>,
+    notice: Option<Notice>,
 }
 
 fn send(sock: &UdpSocket, dest: SocketAddr, kind: u8, key: u64, seat: u8, sequence: u32, body: &[u8]) {
@@ -119,6 +151,12 @@ fn send(sock: &UdpSocket, dest: SocketAddr, kind: u8, key: u64, seat: u8, sequen
 }
 
 impl Link {
+    fn deliver(&self, line: ChatLine, own: u8) {
+        let mine = line.seat == own;
+        let _ = self.chat.send(line);
+        if let (false, Some(notice)) = (mine, &self.notice) { notice(); }
+    }
+
     fn play(&self, m: Message<'_>, seat: u8) {
         let voice = Voice { seat, sequence: m.sequence, pcm: wire::read_pcm(m.body) };
         self.meters.note_voice(seat, &voice.pcm);
@@ -126,8 +164,8 @@ impl Link {
     }
 }
 
-struct Peer { addr: SocketAddr, seat: u8, name: String, nonce: u64, key: u64, seen: Instant }
-struct Host { room: String, name: String, peers: Vec<Peer> }
+struct Peer { addr: SocketAddr, seat: u8, name: String, nonce: u64, key: u64, seen: Instant, said: Option<u32> }
+struct Host { room: String, name: String, peers: Vec<Peer>, log: VecDeque<(ChatLine, u32)>, base: u32 }
 
 impl Host {
     fn roster(&self, link: &Link) {
@@ -139,11 +177,30 @@ impl Host {
             body.extend_from_slice(&[*seat, name.len() as u8]);
             body.extend_from_slice(name.as_bytes());
         }
-        for p in &self.peers { send(&link.sock, p.addr, wire::ROSTER, p.key, 0, 0, &body); }
+        let count = self.base + self.log.len() as u32;
+        for p in &self.peers {
+            send(&link.sock, p.addr, wire::ROSTER, p.key, 0, 0, &body);
+            send(&link.sock, p.addr, wire::HEAD, p.key, 0, count, &self.base.to_le_bytes());
+        }
         let mut s = link.status.lock().unwrap();
         s.names = names;
         s.room.clone_from(&self.room);
         s.seat = Some(0);
+    }
+
+    fn text(&self, link: &Link, p: &Peer, index: u32, line: &ChatLine, id: u32) {
+        send(&link.sock, p.addr, wire::TEXT, p.key, line.seat, index, &wire::text_body(line.at, id, &line.name, &line.text));
+    }
+
+    fn post(&mut self, link: &Link, seat: u8, name: String, id: u32, text: &str) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        let at = now.max(self.log.back().map_or(0, |(last, _)| last.at + 1));
+        let line = ChatLine { at, seat, name, text: text.to_owned() };
+        let index = self.base + self.log.len() as u32;
+        for p in &self.peers { self.text(link, p, index, &line, id); }
+        link.deliver(line.clone(), 0);
+        self.log.push_back((line, id));
+        if self.log.len() > HISTORY { self.log.pop_front(); self.base += 1; }
     }
 
     fn voice(&self, link: &Link, seat: u8, seq: u32, body: &[u8]) {
@@ -167,7 +224,7 @@ impl Host {
                         send(&link.sock, src, wire::FULL, m.key, 0, 0, &[]); return;
                     };
                     self.peers.push(Peer { addr: src, seat, name: wire::name(m.body).unwrap().into(),
-                        nonce: m.key, key: rand::random(), seen: Instant::now() });
+                        nonce: m.key, key: rand::random(), seen: Instant::now(), said: None });
                     self.peers.len() - 1
                 }
             };
@@ -190,6 +247,21 @@ impl Host {
                 self.peers[idx].seen = Instant::now();
                 send(&link.sock, src, wire::PONG, m.key, seat, m.sequence, &[]);
             }
+            wire::SAY => {
+                self.peers[idx].seen = Instant::now();
+                // Un reenvío del mismo mensaje llega con el mismo id y no se publica dos veces.
+                if self.peers[idx].said != Some(m.sequence) {
+                    self.peers[idx].said = Some(m.sequence);
+                    let name = self.peers[idx].name.clone();
+                    self.post(link, seat, name, m.sequence, wire::text(m.body).unwrap());
+                }
+            }
+            wire::SYNC => {
+                let start = m.sequence.saturating_sub(self.base) as usize;
+                for (i, (line, id)) in self.log.iter().enumerate().skip(start).take(BATCH) {
+                    self.text(link, &self.peers[idx], self.base + i as u32, line, *id);
+                }
+            }
             wire::LEAVE => { self.peers.swap_remove(idx); self.roster(link); }
             _ => {}
         }
@@ -199,6 +271,7 @@ impl Host {
 struct Guest {
     host: SocketAddr, name: String, nonce: u64, session: Option<(u64, u8)>,
     ping: u32, sent: Instant, seen: Instant,
+    expected: u32, outbox: VecDeque<String>, pending: Option<(u32, String)>, next_id: u32,
 }
 
 impl Guest {
@@ -207,9 +280,20 @@ impl Guest {
             self.ping = self.ping.wrapping_add(1);
             self.sent = Instant::now();
             send(&link.sock, self.host, wire::PING, key, seat, self.ping, &[]);
+            // Sin confirmación todavía: el mensaje pendiente se repite con cada latido.
+            if let Some((id, text)) = &self.pending { send(&link.sock, self.host, wire::SAY, key, seat, *id, text.as_bytes()); }
         } else {
             send(&link.sock, self.host, wire::JOIN, self.nonce, 0, 0, self.name.as_bytes());
         }
+    }
+
+    fn say(&mut self, link: &Link, text: Option<String>) {
+        self.outbox.extend(text);
+        if self.pending.is_some() { return; }
+        let Some(text) = self.outbox.pop_front() else { return };
+        if let Some((key, seat)) = self.session { send(&link.sock, self.host, wire::SAY, key, seat, self.next_id, text.as_bytes()); }
+        self.pending = Some((self.next_id, text));
+        self.next_id = self.next_id.wrapping_add(1);
     }
 
     fn packet(&mut self, link: &Link, src: SocketAddr, m: Message<'_>) -> io::Result<()> {
@@ -232,6 +316,22 @@ impl Guest {
             wire::PONG if m.sequence == self.ping => {
                 link.status.lock().unwrap().rtt_ms = Some(self.sent.elapsed().as_secs_f32() * 1000.0);
             }
+            wire::TEXT => {
+                let (at, id, name, text) = wire::read_text(m.body).unwrap();
+                if m.sequence == self.expected {
+                    self.expected += 1;
+                    link.deliver(ChatLine { at, seat: m.seat, name: name.to_owned(), text: text.to_owned() }, own);
+                    if m.seat == own && self.pending.as_ref().is_some_and(|p| p.0 == id) {
+                        self.pending = None;
+                        self.say(link, None);
+                    }
+                }
+            }
+            wire::HEAD => {
+                let base = u32::from_le_bytes(m.body.try_into().unwrap());
+                self.expected = self.expected.max(base);
+                if self.expected < m.sequence { send(&link.sock, self.host, wire::SYNC, key, own, self.expected, &[]); }
+            }
             wire::ROSTER => link.status.lock().unwrap().names = wire::parse_roster(m.body).unwrap(),
             wire::CLOSED => return Err(invalid("El anfitrión cerró la sala.")),
             _ => return Ok(()),
@@ -241,7 +341,8 @@ impl Guest {
     }
 }
 
-fn run(link: &Link, role: Role, name: String, frames: Receiver<Captured>, quit: Receiver<()>) -> io::Result<()> {
+fn run(link: &Link, role: Role, name: String, history: Vec<ChatLine>, frames: Receiver<Captured>,
+       says: Receiver<String>, quit: Receiver<()>) -> io::Result<()> {
     let rx_sock = link.sock.try_clone()?;
     let (incoming_tx, incoming) = bounded::<Datagram>(64);
     let running = Arc::new(AtomicBool::new(true));
@@ -260,12 +361,15 @@ fn run(link: &Link, role: Role, name: String, frames: Receiver<Captured>, quit: 
     })?;
     let (mut host, mut guest) = match role {
         Role::Host { room, .. } => {
-            let host = Host { room, name, peers: Vec::new() }; host.roster(link); (Some(host), None)
+            let skip = history.len().saturating_sub(HISTORY);
+            let log = history.into_iter().skip(skip).map(|line| (line, 0)).collect();
+            let host = Host { room, name, peers: Vec::new(), log, base: 0 }; host.roster(link); (Some(host), None)
         }
         Role::Guest(addr) => {
             let now = Instant::now();
             let mut guest = Guest { host: addr, name, nonce: rand::random(), session: None,
-                ping: 0, sent: now, seen: now };
+                ping: 0, sent: now, seen: now,
+                expected: 0, outbox: VecDeque::new(), pending: None, next_id: rand::random() };
             guest.heartbeat(link); (None, Some(guest))
         }
     };
@@ -298,6 +402,11 @@ fn run(link: &Link, role: Role, name: String, frames: Receiver<Captured>, quit: 
                     if let Some((key, seat)) = g.session { send(&link.sock, g.host, wire::VOICE, key, seat, seq, &body); }
                 }
                 seq = seq.wrapping_add(1);
+            }
+            recv(says) -> text => {
+                let Ok(text) = text else { break Ok(()); };
+                if let Some(h) = &mut host { let name = h.name.clone(); h.post(link, 0, name, 0, &text); }
+                if let Some(g) = &mut guest { g.say(link, Some(text)); }
             }
             recv(timer) -> _ => {
                 if let Some(h) = &mut host {

@@ -9,7 +9,7 @@ mod ui;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([920.0, 600.0]).with_min_inner_size([720.0, 510.0])
+            .with_inner_size([920.0, 600.0]).with_min_inner_size([640.0, 460.0])
             .with_icon(ui::icon()),
         ..Default::default()
     };
