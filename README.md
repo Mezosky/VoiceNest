@@ -26,6 +26,7 @@ VoiceNest does the obvious thing instead: one PC opens a room, the others see it
 - **Low-latency voice.** Uncompressed 48 kHz audio in 5 ms frames, with a 5, 10 or 20 ms playback buffer depending on your network.
 - **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
 - **Notifications.** An unread counter in the sidebar and the window title, and a flashing taskbar button when someone writes while you are in the game.
+- **Per-person volume.** Click an avatar to turn someone up or down, just for you.
 - **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
 - **Two birds.** When the app opens, one of them sings to the other. Click to skip it.
 
@@ -78,6 +79,7 @@ The installer works per user, needs no administrator rights and includes an unin
 | --- | --- |
 | Microphone button, or Ctrl+M | Stops sending your voice |
 | Exit button | Leaves the room. If you are the host, it closes the room for everyone |
+| Click someone's avatar | Sets how loud you hear that person, from silent to 200%. Only affects your PC |
 | Text box, then Enter | Sends a chat message to the room |
 | Minimise | Moves VoiceNest to the system tray. Click the tray icon to bring it back; right-click for **Abrir VoiceNest** (open) and **Salir** (quit) |
 
@@ -121,7 +123,7 @@ The interface is built with egui. The window has no Windows frame: VoiceNest dra
 cargo test
 ```
 
-The tests cover protocol validation, mixing with out-of-order sequences and counter wrap-around, reading and writing chat history, a chat test where a latecomer receives the history, and a UDP test with a host and two guests on loopback. That last one checks relaying, no echo back to the sender, muting, round-trip time, a participant leaving and the room closing. The network code runs on any platform, so the tests do too.
+The tests cover protocol validation, mixing with out-of-order sequences and counter wrap-around, per-person volume, reading and writing chat history, a chat test where a latecomer receives the history, and a UDP test with a host and two guests on loopback. That last one checks relaying, no echo back to the sender, muting, round-trip time, a participant leaving and the room closing. The network code runs on any platform, so the tests do too.
 
 Physical audio has to be checked by hand, on two PCs with microphones and headphones.
 

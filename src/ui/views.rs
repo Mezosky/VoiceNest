@@ -174,8 +174,34 @@ impl App {
             let c = area.left_top() + vec2(col as f32 * cell.x + 30.0, line as f32 * cell.y + 38.0);
             let clip = Rect::from_min_size(c - vec2(34.0, 30.0), cell - vec2(6.0, 0.0));
             avatar(ui.painter(), c, 24.0, name, *seat as usize, self.glow[*seat as usize]);
-            let label = if Some(*seat) == s.seat { "tú" } else { name.as_str() };
-            text(ui.painter(), clip, c + vec2(0.0, 40.0), Align2::CENTER_CENTER, label, 12.5, SOFT);
+            if Some(*seat) == s.seat {
+                text(ui.painter(), clip, c + vec2(0.0, 40.0), Align2::CENTER_CENTER, "tú", 12.5, SOFT);
+                continue;
+            }
+            text(ui.painter(), clip, c + vec2(0.0, 40.0), Align2::CENTER_CENTER, name, 12.5, SOFT);
+            // Pulsar a alguien abre su volumen; solo cambia cómo lo oyes tú.
+            let Some(room) = &self.session else { continue };
+            let mut volume = room.audio.meters.volume(*seat);
+            if volume != 100 {
+                let note = if volume == 0 { "silenciado".to_owned() } else { format!("{volume} %") };
+                text(ui.painter(), clip, c + vec2(0.0, 55.0), Align2::CENTER_CENTER, &note, 11.0, STRAW);
+            }
+            let id = ui.id().with(("volumen", *seat));
+            let who = ui.interact(Rect::from_center_size(c, Vec2::splat(52.0)), id, Sense::click());
+            let popup = id.with("emergente");
+            if who.clicked() { ui.memory_mut(|m| m.toggle_popup(popup)); }
+            let who = who.on_hover_text("Ajustar volumen");
+            egui::popup_below_widget(ui, popup, &who, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                ui.set_min_width(210.0);
+                ui.spacing_mut().slider_width = 150.0;
+                let v = ui.visuals_mut();
+                v.widgets.inactive.bg_fill = LINE;
+                v.selection.bg_fill = STRAW;
+                ui.label(RichText::new(format!("Volumen de {name}")).size(12.5).color(SOFT));
+                if ui.add(egui::Slider::new(&mut volume, 0..=voicenest::mixer::MAX_VOLUME).suffix(" %").trailing_fill(true)).changed() {
+                    room.audio.meters.set_volume(*seat, volume);
+                }
+            });
         }
 
         // Lo que se dice por escrito: el historial de la sala y una sola línea para escribir.

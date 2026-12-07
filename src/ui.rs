@@ -29,6 +29,8 @@ pub struct App {
     ips: Vec<String>, counts: [u64; SEATS], spoke: [Option<Instant>; SEATS],
     glow: [f32; SEATS], copied: Option<(String, Instant)>, ctx: egui::Context,
     chat: Vec<ChatLine>, draft: String, unread: usize, titled: usize,
+    /// Quién ocupa cada asiento, para devolver el volumen al 100 % cuando cambia la persona.
+    heard: [String; SEATS],
     /// Archivo del historial de la sala actual y hora del último mensaje ya guardado.
     log: Option<(PathBuf, u64)>,
     _tray: Option<tray::Tray>,
@@ -58,7 +60,7 @@ impl App {
             delay: 2, muted: false, error: String::new(), audio: None, session: None, audio_errors: None,
             ips: Vec::new(), counts: [0; SEATS], spoke: [None; SEATS],
             glow: [0.0; SEATS], copied: None, ctx: cc.egui_ctx.clone(),
-            chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None,
+            chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None, heard: Default::default(),
             _tray: tray::Tray::new(cc, ICON.to_vec()),
             splash: Some(f64::NAN),
         };
@@ -96,6 +98,7 @@ impl App {
                     let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("nombre.txt"), self.name.trim()));
                 }
                 self.counts.fill(0); self.spoke.fill(None); self.glow.fill(0.0); self.ips.clear();
+                self.heard = Default::default();
                 if hosting {
                     if let Ok(addrs) = if_addrs::get_if_addrs() {
                         self.ips = addrs.iter().filter(|a| !a.is_loopback()).filter_map(|a| match a.ip() {
@@ -234,6 +237,10 @@ impl eframe::App for App {
                 if *counter != count { *counter = count; self.spoke[i] = Some(Instant::now()); }
                 let active = self.spoke[i].is_some_and(|x| x.elapsed() < Duration::from_millis(320));
                 self.glow[i] = ctx.animate_bool_with_time(egui::Id::new(("voz", i)), active, 0.15);
+            }
+            for (seat, name) in &s.names {
+                let known = &mut self.heard[*seat as usize];
+                if known != name { known.clone_from(name); room.audio.meters.set_volume(*seat, 100); }
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::M)) { self.toggle_mute(); }
         }
