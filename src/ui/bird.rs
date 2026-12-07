@@ -246,14 +246,14 @@ fn flutter(t: f32, from: f32, to: f32, beats: f32) -> f32 {
     if f <= 0.0 || f >= 1.0 { 0.0 } else { (0.5 - 0.5 * (f * TAU * beats).cos()) * (1.0 - f).powf(0.35) }
 }
 
-/// La apertura: el nido se traza, asoman dos pájaros y uno saluda al otro por un megáfono.
+/// La apertura: el nido se traza, asoman dos pájaros y uno le canta al otro.
 /// `t` son los segundos desde que se abrió la ventana.
 pub fn splash(p: &Painter, r: Rect, t: f32) {
     let size = r.width().min(r.height()) * 0.46;
     let c = Canvas { p, origin: r.center() - vec2(0.5, 0.62) * size, size, alpha: 1.0 };
 
-    // El segundo pájaro asoma después y da un respingo cuando suena el megáfono.
-    let startle = flutter(t, 2.12, 2.75, 3.0);
+    // El segundo pájaro asoma después y aletea cuando el primero canta.
+    let startle = flutter(t, 2.05, 2.75, 3.0);
     let beat = flutter(t, 1.25, 1.75, 2.0).max(startle);
     let rise = (1.0 - overshoot(span(t, 0.85, 1.3))) * 0.34 - beat * 0.025 - startle * 0.03;
     let friend = Canvas { alpha: span(t, 0.85, 0.97), ..c };
@@ -267,27 +267,17 @@ pub fn splash(p: &Painter, r: Rect, t: f32) {
     let (corner, k) = ((0.03, 0.135 + rise), 0.5);
     Bird { c: &first, look: &TEAL, corner, k, mirror: false }.draw(beat, 1.0 - (span(t, 1.5, 1.66) * 2.0 - 1.0).abs(), false);
 
-    let megaphone = overshoot(span(t, 1.8, 2.15));
-    if megaphone > 0.0 {
-        // Lo sujeta con el pico, apuntando hacia arriba.
-        let (mouth, dir) = ((corner.0 + 0.985 * k, corner.1 + 0.3 * k), turn((1.0, 0.0), -0.95));
-        let side = (-dir.1, dir.0);
-        let reach = 0.17 * megaphone;
-        let point = |along: f32, across: f32| (mouth.0 + dir.0 * along + side.0 * across, mouth.1 + dir.1 * along + side.1 * across);
-        first.fill([point(0.0, -0.018), point(reach, -0.075 * megaphone), point(reach, 0.075 * megaphone), point(0.0, 0.018)], STRAW);
-        first.oval(point(reach, 0.0), (0.02 * megaphone, 0.08 * megaphone), -0.95, INK);
-        // Tres ondas salen del megáfono, una tras otra.
-        for wave in 0..3 {
-            let life = span(t, 2.1 + 0.13 * wave as f32, 2.8 + 0.13 * wave as f32);
-            if life <= 0.0 || life >= 1.0 { continue; }
-            let radius = 0.06 + 0.065 * wave as f32 + 0.06 * ease(life);
-            let center = point(reach, 0.0);
-            let arc = (0..=14).map(|i| {
-                let (x, y) = turn((radius, 0.0), -0.95 + (i as f32 / 14.0 - 0.5) * 1.15);
-                c.at((center.0 + x, center.1 + y))
-            }).collect();
-            p.add(Shape::line(arc, Stroke::new(0.018 * size, tint(EGG, (life * PI).sin()))));
-        }
+    // Canta: tres ondas salen del pico, una tras otra.
+    let beak = (corner.0 + 1.03 * k, corner.1 + 0.3 * k);
+    for wave in 0..3 {
+        let life = span(t, 1.95 + 0.13 * wave as f32, 2.7 + 0.13 * wave as f32);
+        if life <= 0.0 || life >= 1.0 { continue; }
+        let radius = 0.035 + 0.05 * wave as f32 + 0.05 * ease(life);
+        let arc = (0..=14).map(|i| {
+            let (x, y) = turn((radius, 0.0), -1.3 + (i as f32 / 14.0 - 0.5) * 1.2);
+            c.at((beak.0 + x, beak.1 + y))
+        }).collect();
+        p.add(Shape::line(arc, Stroke::new(0.016 * size, tint(EGG, (life * PI).sin()))));
     }
 
     c.nest([ease(span(t, 0.0, 0.42)), ease(span(t, 0.1, 0.52)), ease(span(t, 0.2, 0.6))], INK);

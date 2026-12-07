@@ -27,10 +27,10 @@ VoiceNest does the obvious thing instead: one PC opens a room, the others see it
 - **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
 - **Notifications.** An unread counter in the sidebar and the window title, and a flashing taskbar button when someone writes while you are in the game.
 - **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
-- **Two birds.** When the app opens, one of them greets the other through a megaphone. Click to skip it.
+- **Two birds.** When the app opens, one of them sings to the other. Click to skip it.
 
 <p align="center">
-  <img src="docs/splash.gif" width="300" alt="Opening animation: two birds rise from the nest and one calls to the other through a megaphone">
+  <img src="docs/splash.gif" width="300" alt="Opening animation: two birds rise from the nest and one sings to the other">
   <img src="docs/lobby.png" width="460" alt="The start screen with Create room and Join by IP">
 </p>
 
