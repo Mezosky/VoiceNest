@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="112" alt="VoiceNest icon: a small bird perched on a nest">
+  <img src="docs/icon.png" width="112" alt="VoiceNest icon: two birds perched on a nest, facing each other">
 </p>
 
 <h1 align="center">VoiceNest</h1>
@@ -27,10 +27,10 @@ VoiceNest does the obvious thing instead: one PC opens a room, the others see it
 - **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
 - **Notifications.** An unread counter in the sidebar and the window title, and a flashing taskbar button when someone writes while you are in the game.
 - **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
-- **A bird.** It waves at you with a megaphone when the app opens. Click to skip it.
+- **Two birds.** When the app opens, one of them greets the other through a megaphone. Click to skip it.
 
 <p align="center">
-  <img src="docs/splash.gif" width="300" alt="Opening animation: a bird rises from the nest, flaps and calls through a megaphone">
+  <img src="docs/splash.gif" width="300" alt="Opening animation: two birds rise from the nest and one calls to the other through a megaphone">
   <img src="docs/lobby.png" width="460" alt="The start screen with Create room and Join by IP">
 </p>
 
@@ -61,7 +61,7 @@ The installer works per user, needs no administrator rights and includes an unin
 ## Your first call
 
 1. Install VoiceNest on every PC and open it from the Start menu.
-2. Click the sliders icon next to your name to open **Ajustes de audio** (audio settings). Set your name, microphone, output and buffer. The defaults use the Windows default devices.
+2. Click the sliders icon next to your name to open **Ajustes de audio** (audio settings). Set your name, microphone, output and buffer. The first time, VoiceNest gives you a bird's name; after that it remembers the one you used. The defaults use the Windows default devices.
 3. On one PC, click **Crear sala** (create room).
 4. On the others, the room appears in the sidebar under **En tu red** (on your network). Click its name to join. The refresh icon searches again.
 5. Talk. A ring lights up around whoever is speaking.
@@ -113,7 +113,7 @@ The host keeps the last 200 messages and hands them to anyone who joins later. E
 
 ### Interface
 
-The interface is built with egui. The emblem and the opening animation are drawn as vectors on every frame in `src/ui/bird.rs`, so there are no images to decode, and the Windows icon is a capture of that same drawing. Outside a room the window only repaints when something happens.
+The interface is built with egui. The window has no Windows frame: VoiceNest draws its own title bar, so you drag it from the top strip or from the logo, and resize it from the edges. The emblem and the opening animation are drawn as vectors on every frame in `src/ui/bird.rs`, so there are no images to decode, and the Windows icon is a capture of that same drawing. Outside a room the window only repaints when something happens.
 
 ## Tests
 
@@ -129,7 +129,7 @@ Physical audio has to be checked by hand, on two PCs with microphones and headph
 
 - VoiceNest uses its own protocol. Everyone in the call needs VoiceNest.
 - Voice and chat are **not encrypted**, and a room is open to any machine that can reach the host. Use it on a local network you trust.
-- Windows only. Device and buffer choices last until you close the app.
+- Windows only. Device and buffer choices last until you close the app; your name is remembered.
 - No file sharing yet.
 
 ## Credits

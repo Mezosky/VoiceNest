@@ -5,7 +5,8 @@ use voicenest::PORT;
 
 impl App {
     pub(super) fn sidebar(&mut self, ui: &mut Ui, s: &Status) {
-        let (r, _) = row(ui, 40.0, false, false);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click_and_drag());
+        window_handle(ui.ctx(), &ui.interact(r, ui.id().with("marca"), Sense::click_and_drag()));
         bird::mark(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(34.0)));
         text(ui.painter(), r, pos2(r.left() + 46.0, r.center().y), Align2::LEFT_CENTER, "VoiceNest", 17.0, INK);
         ui.add_space(14.0);

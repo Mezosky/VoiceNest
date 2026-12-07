@@ -15,7 +15,6 @@ pub const LINE: C = C::from_rgb(54, 70, 65);
 pub const SOFT: C = C::from_rgb(146, 162, 154);
 pub const INK: C = C::from_rgb(237, 233, 221);
 pub const STRAW: C = C::from_rgb(228, 180, 94);
-pub const STRAW_DEEP: C = C::from_rgb(168, 118, 52);
 pub const EGG: C = C::from_rgb(128, 214, 205);
 pub const BERRY: C = C::from_rgb(235, 118, 102);
 const PLUMAGE: [C; 6] = [
@@ -146,4 +145,30 @@ pub fn row(ui: &mut Ui, height: f32, selected: bool, clickable: bool) -> (Rect, 
 
 pub fn text(p: &Painter, clip: Rect, pos: Pos2, anchor: Align2, label: &str, size: f32, color: C) {
     p.with_clip_rect(clip).text(pos, anchor, label, FontId::proportional(size), color);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Caption { Minimize, Maximize, Restore, Close }
+
+/// Botón de la barra de título: minimizar, maximizar o cerrar.
+pub fn caption(ui: &mut Ui, kind: Caption) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 32.0), Sense::click());
+    let danger = kind == Caption::Close && resp.hovered();
+    if resp.hovered() { ui.painter().rect_filled(r, 0, if danger { BERRY } else { CARD }); }
+    let line = Stroke::new(1.2_f32, if danger { FLOOR } else if resp.hovered() { INK } else { SOFT });
+    let (p, c, h) = (ui.painter(), r.center(), 4.5);
+    match kind {
+        Caption::Minimize => { p.line_segment([c + vec2(-h, 0.5), c + vec2(h, 0.5)], line); }
+        Caption::Maximize => { p.rect_stroke(Rect::from_center_size(c, Vec2::splat(2.0 * h)), 1, line, egui::StrokeKind::Middle); }
+        Caption::Restore => {
+            p.rect_stroke(Rect::from_center_size(c + vec2(-1.0, 1.0), Vec2::splat(2.0 * h - 2.0)), 1, line, egui::StrokeKind::Middle);
+            p.line_segment([c + vec2(-h + 2.5, -h), c + vec2(h, -h)], line);
+            p.line_segment([c + vec2(h, -h), c + vec2(h, h - 2.5)], line);
+        }
+        Caption::Close => {
+            p.line_segment([c + vec2(-h, -h), c + vec2(h, h)], line);
+            p.line_segment([c + vec2(-h, h), c + vec2(h, -h)], line);
+        }
+    }
+    resp.clicked()
 }
