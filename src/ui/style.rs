@@ -1,43 +1,171 @@
-use eframe::egui::{self, Color32, FontId, Frame, Margin, RichText, Stroke, Ui, Vec2};
+//! Identidad visual de VoiceNest: pinar al anochecer, paja y huevo de petirrojo.
+use eframe::egui::{
+    self, pos2, vec2, Align2, CornerRadius, FontId, Painter, Pos2, Rect, Response, RichText,
+    Sense, Shape, Stroke, Ui, Vec2,
+};
 pub use eframe::egui::Color32 as C;
-pub const BASE: C = C::from_rgb(25,26,32);
-pub const SIDE: C = C::from_rgb(30,31,39);
-pub const CARD: C = C::from_rgb(41,42,53);
-pub const SOFT: C = C::from_rgb(170,170,190);
-pub const INK: C = C::from_rgb(242,241,250);
-pub const VIOLET: C = C::from_rgb(168,155,255);
-pub const GREEN: C = C::from_rgb(112,220,171);
-pub const RED: C = C::from_rgb(251,155,157);
 
-pub fn section(ui: &mut Ui, label: &str) { ui.label(RichText::new(label).size(11.0).strong().color(SOFT)); }
-pub fn note(ui: &mut Ui, label: &str) { ui.label(RichText::new(label).size(14.0).color(SOFT)); }
-pub fn heading(ui: &mut Ui, label: &str) { ui.label(RichText::new(label).size(32.0).strong().color(INK)); }
+pub const FLOOR: C = C::from_rgb(11, 16, 15);
+pub const SIDE: C = C::from_rgb(16, 23, 21);
+pub const BASE: C = C::from_rgb(22, 30, 28);
+pub const CARD: C = C::from_rgb(31, 42, 39);
+pub const CARD_HI: C = C::from_rgb(41, 55, 51);
+pub const LINE: C = C::from_rgb(54, 70, 65);
+pub const SOFT: C = C::from_rgb(146, 162, 154);
+pub const INK: C = C::from_rgb(237, 233, 221);
+pub const STRAW: C = C::from_rgb(228, 180, 94);
+pub const STRAW_DEEP: C = C::from_rgb(168, 118, 52);
+pub const EGG: C = C::from_rgb(128, 214, 205);
+pub const BERRY: C = C::from_rgb(235, 118, 102);
+const SHELL: C = C::from_rgb(244, 238, 222);
+const PLUMAGE: [C; 6] = [
+    STRAW, EGG, C::from_rgb(232, 150, 122), C::from_rgb(166, 196, 124),
+    C::from_rgb(178, 168, 232), C::from_rgb(132, 178, 226),
+];
+
+pub fn tint(c: C, alpha: f32) -> C { c.gamma_multiply(alpha) }
+
+pub fn apply(ctx: &egui::Context) {
+    let mut v = egui::Visuals::dark();
+    v.override_text_color = Some(INK);
+    v.panel_fill = BASE;
+    v.window_fill = CARD;
+    v.window_stroke = Stroke::new(1.0_f32, LINE);
+    v.extreme_bg_color = FLOOR;
+    v.selection.bg_fill = tint(STRAW, 0.3);
+    v.selection.stroke = Stroke::new(1.0_f32, STRAW);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
+    for (w, fill) in [(&mut v.widgets.inactive, CARD), (&mut v.widgets.hovered, CARD_HI),
+        (&mut v.widgets.active, CARD_HI), (&mut v.widgets.open, CARD_HI)] {
+        w.bg_fill = fill; w.weak_bg_fill = fill; w.corner_radius = CornerRadius::same(8);
+        w.bg_stroke = Stroke::NONE;
+    }
+    ctx.set_visuals(v);
+    ctx.style_mut(|s| {
+        s.spacing.item_spacing = vec2(10.0, 8.0);
+        s.spacing.button_padding = vec2(14.0, 8.0);
+        s.spacing.interact_size.y = 32.0;
+    });
+}
+
+pub fn section(ui: &mut Ui, label: &str) {
+    ui.label(RichText::new(label).size(10.5).color(SOFT).extra_letter_spacing(1.4));
+}
+pub fn note(ui: &mut Ui, label: &str) { ui.label(RichText::new(label).size(13.0).color(SOFT)); }
+pub fn heading(ui: &mut Ui, label: &str) { ui.label(RichText::new(label).size(24.0).color(INK)); }
+pub fn field(ui: &mut Ui, label: &str) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(label).size(12.0).color(SOFT));
+}
+
 pub fn button(ui: &mut Ui, label: &str, primary: bool) -> bool {
-    let (bg, fg) = if primary { (VIOLET, BASE) } else { (CARD, INK) };
-    ui.add(egui::Button::new(RichText::new(label).strong().color(fg)).fill(bg)
-        .stroke(Stroke::NONE).corner_radius(7).min_size(Vec2::new(96.0,35.0))).clicked()
+    let (bg, fg) = if primary { (STRAW, FLOOR) } else { (CARD, INK) };
+    ui.add(egui::Button::new(RichText::new(label).color(fg)).fill(bg)
+        .stroke(Stroke::NONE).corner_radius(8).min_size(vec2(148.0, 36.0))).clicked()
 }
-pub fn tile() -> Frame {
-    Frame::new().fill(CARD).corner_radius(10).inner_margin(Margin::symmetric(15,12))
+
+/// El emblema: tres huevos a distinta altura, como niveles de voz, dentro de un nido.
+/// `assets/make_icon.py` dibuja la misma geometría para el icono de Windows.
+pub fn nest(p: &Painter, r: Rect) {
+    let s = r.width().min(r.height());
+    let at = |x: f32, y: f32| r.center() + vec2((x - 0.5) * s, (y - 0.5) * s);
+    for (x, ry, c) in [(0.32, 0.13, EGG), (0.5, 0.2, SHELL), (0.68, 0.155, EGG)] {
+        p.add(Shape::ellipse_filled(at(x, 0.54 - ry * 0.8), vec2(0.088, ry) * s, c));
+    }
+    let bowl = |k: f32| -> Vec<Pos2> {
+        (0..=24).map(|i| {
+            let a = std::f32::consts::PI * i as f32 / 24.0;
+            at(0.5 + 0.4 * k * a.cos(), 0.54 + 0.33 * k * a.sin())
+        }).collect()
+    };
+    p.add(Shape::convex_polygon(bowl(1.0), STRAW, Stroke::NONE));
+    for k in [0.7, 0.4] { p.add(Shape::line(bowl(k), Stroke::new(0.035 * s, STRAW_DEEP))); }
+    let twig = Stroke::new(0.06 * s, STRAW);
+    p.line_segment([at(0.07, 0.54), at(0.93, 0.54)], Stroke::new(0.075 * s, STRAW));
+    p.line_segment([at(0.13, 0.53), at(0.03, 0.41)], twig);
+    p.line_segment([at(0.87, 0.53), at(0.97, 0.41)], twig);
 }
-pub fn wave(ui: &mut Ui, size: f32, fg: C, bg: C) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let p = ui.painter(); p.rect_filled(r, 9, bg);
-    for (i, h) in [0.22,0.48,0.64,0.39,0.2].into_iter().enumerate() {
-        let pos = r.center() + egui::vec2((i as f32 - 2.0)*size*0.135, 0.0);
-        p.rect_filled(egui::Rect::from_center_size(pos,egui::vec2(size*0.083,h*size)), 2, fg);
+
+/// Tres barras: el glifo de las salas, eco de los huevos del emblema.
+pub fn bars(p: &Painter, c: Pos2, size: f32, color: C) {
+    for (i, h) in [0.42, 0.8, 0.56].into_iter().enumerate() {
+        let x = c.x + (i as f32 - 1.0) * size * 0.3;
+        p.rect_filled(Rect::from_center_size(pos2(x, c.y), vec2(size * 0.17, size * h)), size * 0.09, color);
     }
 }
-pub fn avatar(ui: &mut Ui, name: &str, seat: usize, active: bool) {
-    let colors = [VIOLET,C::from_rgb(137,194,229),C::from_rgb(242,174,139),C::from_rgb(182,205,152)];
-    let (r,_) = ui.allocate_exact_size(Vec2::splat(36.0),egui::Sense::hover());
-    let c = colors[seat % colors.len()];
-    let p = ui.painter(); p.circle_filled(r.center(),16.0,c.gamma_multiply(0.28));
-    if active { p.circle_stroke(r.center(),17.0,Stroke::new(2.0,GREEN)); }
-    p.text(r.center(),egui::Align2::CENTER_CENTER,name.chars().next().unwrap_or('?').to_uppercase().to_string(),FontId::proportional(18.0),c);
+
+pub fn plumage(seat: usize) -> C { PLUMAGE[seat % PLUMAGE.len()] }
+
+/// Avatar con la inicial. `glow` va de 0 a 1 y dibuja el anillo de quien habla.
+pub fn avatar(p: &Painter, c: Pos2, radius: f32, name: &str, seat: usize, glow: f32) {
+    let color = plumage(seat);
+    if glow > 0.01 {
+        p.circle_stroke(c, radius + 3.0, Stroke::new((radius * 0.08).max(1.5), tint(EGG, glow)));
+    }
+    p.circle_filled(c, radius, tint(color, 0.22));
+    let mut initial = [0; 4];
+    let letter = name.chars().next().and_then(|ch| ch.to_uppercase().next()).unwrap_or('?');
+    p.text(c, Align2::CENTER_CENTER, letter.encode_utf8(&mut initial), FontId::proportional(radius), color);
 }
-pub fn nav(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    let bg = if selected { Color32::from_rgb(54,50,75) } else { SIDE };
-    ui.add_sized([ui.available_width(),37.0],egui::Button::new(RichText::new(label).size(15.0)
-        .color(if selected { INK } else { SOFT })).fill(bg).stroke(Stroke::NONE).corner_radius(7)).clicked()
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Icon { Mic, MicOff, Sliders, Leave, Refresh }
+
+pub fn icon(p: &Painter, c: Pos2, s: f32, kind: Icon, color: C) {
+    let w = Stroke::new((s * 0.09).max(1.5), color);
+    let at = |x: f32, y: f32| c + vec2(x, y) * s;
+    let arc = |center: Pos2, r: f32, from: f32, to: f32| -> Vec<Pos2> {
+        (0..=16).map(|i| {
+            let a = (from + (to - from) * i as f32 / 16.0).to_radians();
+            center + vec2(a.cos(), a.sin()) * r * s
+        }).collect()
+    };
+    match kind {
+        Icon::Mic | Icon::MicOff => {
+            p.rect_filled(Rect::from_center_size(at(0.0, -0.12), vec2(0.26, 0.5) * s), s * 0.13, color);
+            p.add(Shape::line(arc(at(0.0, -0.06), 0.27, 0.0, 180.0), w));
+            p.line_segment([at(0.0, 0.21), at(0.0, 0.38)], w);
+            if kind == Icon::MicOff {
+                p.line_segment([at(-0.36, -0.36), at(0.36, 0.36)], Stroke::new(w.width + 0.5, color));
+            }
+        }
+        Icon::Sliders => for (y, knob) in [(-0.26, 0.14), (0.0, -0.16), (0.26, 0.04)] {
+            p.line_segment([at(-0.36, y), at(0.36, y)], w);
+            p.circle_filled(at(knob, y), s * 0.1, color);
+        },
+        Icon::Leave => {
+            p.add(Shape::line(vec![at(-0.02, -0.34), at(-0.34, -0.34), at(-0.34, 0.34), at(-0.02, 0.34)], w));
+            p.line_segment([at(-0.1, 0.0), at(0.38, 0.0)], w);
+            p.add(Shape::line(vec![at(0.2, -0.18), at(0.38, 0.0), at(0.2, 0.18)], w));
+        }
+        Icon::Refresh => {
+            p.add(Shape::line(arc(c, 0.32, -50.0, 230.0), w));
+            p.add(Shape::line(vec![at(0.02, -0.4), at(0.24, -0.26), at(0.06, -0.08)], w));
+        }
+    }
+}
+
+/// Botón de icono. `fill` lo convierte en un botón redondo con fondo propio.
+pub fn icon_button(ui: &mut Ui, size: f32, kind: Icon, hint: &str, color: C, fill: Option<C>) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let hover = resp.hovered();
+    match fill {
+        Some(bg) => { ui.painter().circle_filled(r.center(), size / 2.0, if hover { CARD_HI } else { bg }); }
+        None if hover => { ui.painter().rect_filled(r, 8, CARD); }
+        None => {}
+    }
+    icon(ui.painter(), r.center(), size * 0.5, kind, color);
+    resp.on_hover_text(hint).clicked()
+}
+
+/// Fila de la barra lateral. Quien llama pinta el contenido sobre el rectángulo.
+pub fn row(ui: &mut Ui, height: f32, selected: bool, clickable: bool) -> (Rect, Response) {
+    let sense = if clickable { Sense::click() } else { Sense::hover() };
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+    if selected || (clickable && resp.hovered()) { ui.painter().rect_filled(r, 8, CARD); }
+    (r, resp)
+}
+
+pub fn text(p: &Painter, clip: Rect, pos: Pos2, anchor: Align2, label: &str, size: f32, color: C) {
+    p.with_clip_rect(clip).text(pos, anchor, label, FontId::proportional(size), color);
 }

@@ -89,16 +89,19 @@ where T: SizedSample, f32: FromSample<T> {
     let mut prev = 0.0;
     let mut used = 0;
     let mut pcm = [0; SAMPLES];
+    let gain = 1.0 / channels as f32;
     device.build_input_stream(cfg, move |data: &[T], _| {
         port.meters.capture_block_us.store(block_us(data.len(), channels, sample_rate), Relaxed);
+        // Una lectura por bloque: el silencio no necesita precisión de muestra.
+        let muted = port.meters.muted.load(Relaxed);
         for row in data.chunks_exact(channels) {
-            let mono = row.iter().map(|&v| f32::from_sample_(v)).sum::<f32>() / channels as f32;
+            let mono = row.iter().map(|&v| f32::from_sample_(v)).sum::<f32>() * gain;
             phase += RATE as u64;
             while phase >= sample_rate {
                 phase -= sample_rate;
                 let fraction = 1.0 - phase as f32 / RATE as f32;
                 let sample = prev + (mono - prev) * fraction;
-                pcm[used] = if port.meters.muted.load(Relaxed) { 0 } else { (sample.clamp(-1.0, 1.0) * 32767.0) as i16 };
+                pcm[used] = if muted { 0 } else { (sample.clamp(-1.0, 1.0) * 32767.0) as i16 };
                 used += 1;
                 if used == SAMPLES {
                     if port.capture.try_send(Captured { pcm, at: Instant::now() }).is_err() { port.meters.drops.fetch_add(1, Relaxed); }

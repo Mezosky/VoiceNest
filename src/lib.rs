@@ -1,3 +1,4 @@
+pub mod history;
 pub mod mixer;
 pub mod room;
 mod wire;

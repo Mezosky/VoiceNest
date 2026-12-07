@@ -13,6 +13,13 @@ pub const LEAVE: u8 = 8;
 pub const ROSTER: u8 = 9;
 pub const FULL: u8 = 10;
 pub const CLOSED: u8 = 11;
+/// Chat: SAY (invitado → anfitrión), TEXT (anfitrión → invitado, numerado),
+/// HEAD (cuántos mensajes hay) y SYNC (pedir desde un número).
+pub const SAY: u8 = 12;
+pub const TEXT: u8 = 13;
+pub const HEAD: u8 = 14;
+pub const SYNC: u8 = 15;
+pub const TEXT_LIMIT: usize = 400;
 const HEADER: usize = 18;
 
 #[derive(Clone, Copy)]
@@ -45,7 +52,10 @@ pub fn decode(data: &[u8]) -> Option<Message<'_>> {
         OFFER | JOIN => name(body).is_some(),
         WELCOME => body.len() >= 9 && name(&body[8..]).is_some(),
         ROSTER => parse_roster(body).is_some(),
-        DISCOVER | PING | PONG | LEAVE | FULL | CLOSED => body.is_empty(),
+        DISCOVER | PING | PONG | LEAVE | FULL | CLOSED | SYNC => body.is_empty(),
+        SAY => text(body).is_some(),
+        TEXT => read_text(body).is_some(),
+        HEAD => body.len() == 4,
         _ => false,
     };
     valid.then(|| Message {
@@ -57,6 +67,30 @@ pub fn decode(data: &[u8]) -> Option<Message<'_>> {
 pub fn name(bytes: &[u8]) -> Option<&str> {
     let value = std::str::from_utf8(bytes).ok()?;
     (!value.trim().is_empty() && bytes.len() <= 40 && !value.chars().any(char::is_control)).then_some(value)
+}
+
+pub fn text(bytes: &[u8]) -> Option<&str> {
+    let value = std::str::from_utf8(bytes).ok()?;
+    (!value.trim().is_empty() && bytes.len() <= TEXT_LIMIT && !value.chars().any(char::is_control)).then_some(value)
+}
+
+/// Cuerpo de TEXT: hora (ms Unix), id del emisor, nombre con longitud y texto.
+pub fn text_body(at: u64, id: u32, author: &str, text: &str) -> Vec<u8> {
+    let mut body = Vec::with_capacity(13 + author.len() + text.len());
+    body.extend_from_slice(&at.to_le_bytes());
+    body.extend_from_slice(&id.to_le_bytes());
+    body.push(author.len() as u8);
+    body.extend_from_slice(author.as_bytes());
+    body.extend_from_slice(text.as_bytes());
+    body
+}
+
+pub fn read_text(body: &[u8]) -> Option<(u64, u32, &str, &str)> {
+    let len = *body.get(12)? as usize;
+    let author = name(body.get(13..13 + len)?)?;
+    let at = u64::from_le_bytes(body[..8].try_into().unwrap());
+    let id = u32::from_le_bytes(body[8..12].try_into().unwrap());
+    Some((at, id, author, text(&body[13 + len..])?))
 }
 
 pub fn parse_roster(mut data: &[u8]) -> Option<Vec<(u8, String)>> {
@@ -99,5 +133,21 @@ mod tests {
         out[..4].copy_from_slice(b"VN02");
         assert!(decode(&out[..n]).is_none());
         for len in 0..HEADER { assert!(decode(&out[..len]).is_none()); }
+    }
+    #[test]
+    fn chat_text_round_trips_and_rejects_control_characters() {
+        let mut out = [0; MAX];
+        let body = text_body(1_700_000_000_123, 7, "Bea", "¿Jugamos? 🪺");
+        let n = encode(&mut out, Message { kind: TEXT, key: 1, seat: 2, sequence: 5, body: &body });
+        let m = decode(&out[..n]).unwrap();
+        assert_eq!(read_text(m.body), Some((1_700_000_000_123, 7, "Bea", "¿Jugamos? 🪺")));
+        let longest = "a".repeat(TEXT_LIMIT);
+        let body = text_body(0, 0, &"n".repeat(40), &longest);
+        let n = encode(&mut out, Message { kind: TEXT, key: 1, seat: 0, sequence: 0, body: &body });
+        assert!(decode(&out[..n]).is_some());
+        for bad in ["", "   ", "a\nb"] {
+            let n = encode(&mut out, Message { kind: SAY, key: 1, seat: 1, sequence: 0, body: bad.as_bytes() });
+            assert!(decode(&out[..n]).is_none());
+        }
     }
 }

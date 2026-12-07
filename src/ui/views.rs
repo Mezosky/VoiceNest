@@ -1,181 +1,228 @@
 use super::*;
-use eframe::egui::{Align, Layout, RichText, Ui};
+use eframe::egui::{pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Ui, Vec2};
 use std::net::Ipv4Addr;
 use voicenest::PORT;
 
 impl App {
     pub(super) fn sidebar(&mut self, ui: &mut Ui, s: &Status) {
-        ui.horizontal(|ui| {
-            wave(ui,38.0,BASE,VIOLET);
-            ui.label(RichText::new("VoiceNest").size(22.0).strong());
-        });
-        ui.add_space(28.0); section(ui,"ESPACIO LOCAL");
+        let (r, _) = row(ui, 40.0, false, false);
+        nest(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y - 2.0), Vec2::splat(32.0)));
+        text(ui.painter(), r, pos2(r.left() + 46.0, r.center().y), Align2::LEFT_CENTER, "VoiceNest", 17.0, INK);
+        ui.add_space(14.0);
+
         if self.session.is_some() {
-            if nav(ui,"Sala de voz",self.page == Page::Room) { self.go(Page::Room); }
-        } else if nav(ui,"Salas de voz",self.page != Page::Settings) { self.go(Page::Lobby); }
-        if nav(ui,"Ajustes de audio",self.page == Page::Settings) { self.go(Page::Settings); }
-        if !s.room.is_empty() || (self.session.is_none() && !self.rooms.is_empty()) {
-            ui.add_space(18.0);
-            section(ui,"CANALES DE VOZ");
-            if self.session.is_some() {
-                if nav(ui,&s.room,self.page == Page::Room) { self.go(Page::Room); }
-            } else {
-                let mut selected = None;
-                for (addr, title) in self.rooms.iter().take(3) {
-                    if nav(ui,title,false) { selected = Some(*addr); }
-                }
-                if let Some(addr) = selected { self.open(Role::Guest(addr)); }
+            let (r, resp) = row(ui, 34.0, self.page == Page::Room, true);
+            bars(ui.painter(), pos2(r.left() + 18.0, r.center().y), 15.0, EGG);
+            let title = if s.room.is_empty() { "Conectando…" } else { &s.room };
+            text(ui.painter(), r, pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, title, 14.0, INK);
+            if self.unread > 0 {
+                let c = pos2(r.right() - 16.0, r.center().y);
+                ui.painter().circle_filled(c, 9.0, STRAW);
+                text(ui.painter(), r, c, Align2::CENTER_CENTER, &self.unread.min(99).to_string(), 11.0, FLOOR);
             }
-        }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            if let Some(room) = &self.session {
-                let label = if self.muted { "Activar micrófono" } else { "Silenciar micrófono" };
-                if button(ui,label,false) {
-                    self.muted = !self.muted; room.audio.meters.muted.store(self.muted,Relaxed);
-                }
+            if resp.clicked() { self.go(Page::Room); }
+            for (seat, name) in &s.names {
+                let (r, _) = row(ui, 28.0, false, false);
+                let glow = self.glow[*seat as usize];
+                avatar(ui.painter(), pos2(r.left() + 46.0, r.center().y), 9.0, name, *seat as usize, glow);
+                let color = if glow > 0.5 { INK } else { SOFT };
+                text(ui.painter(), r, pos2(r.left() + 64.0, r.center().y), Align2::LEFT_CENTER, name, 13.0, color);
             }
+        } else {
             ui.horizontal(|ui| {
-                avatar(ui,&self.name,s.seat.unwrap_or(0) as usize,false);
-                ui.vertical(|ui| {
-                    ui.strong(&self.name);
-                    let label = match (self.session.is_some(),s.seat,self.muted) {
-                        (false,_,_) => "Fuera de sala", (true,None,_) => "Conectando…",
-                        (_,_,true) => "Micrófono apagado", _ => "En voz",
-                    };
-                    ui.label(RichText::new(label).size(12.0).color(if s.seat.is_some() && !self.muted { GREEN } else { SOFT }));
+                ui.add_space(8.0);
+                section(ui, "EN TU RED");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let color = if self.searching.is_some() { LINE } else { SOFT };
+                    if icon_button(ui, 26.0, Icon::Refresh, "Buscar salas", color, None) { self.search(); }
                 });
             });
-            ui.separator();
+            let mut join = None;
+            for (addr, title) in &self.rooms {
+                let (r, resp) = row(ui, 34.0, false, true);
+                bars(ui.painter(), pos2(r.left() + 18.0, r.center().y), 15.0, SOFT);
+                text(ui.painter(), r, pos2(r.left() + 36.0, r.center().y), Align2::LEFT_CENTER, title, 14.0, INK);
+                if resp.on_hover_text(format!("Entrar · {}", addr.ip())).clicked() { join = Some(*addr); }
+            }
+            if let Some(addr) = join { self.open(Role::Guest(addr)); }
+            if self.rooms.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    note(ui, if self.searching.is_some() { "Buscando…" } else { "Ninguna sala abierta" });
+                });
+            }
+        }
+
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(34.0, 40.0), Sense::hover());
+                avatar(ui.painter(), r.center(), 15.0, &self.name, s.seat.unwrap_or(0) as usize, 0.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let selected = self.page == Page::Settings;
+                    if icon_button(ui, 30.0, Icon::Sliders, "Ajustes de audio", if selected { STRAW } else { SOFT }, None) {
+                        self.go(if selected { self.home() } else { Page::Settings });
+                    }
+                    if self.session.is_some() && self.page != Page::Room { self.mic_button(ui, 30.0, None); }
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+                    let status = match (self.session.is_some(), s.seat, self.muted) {
+                        (false, _, _) => "Fuera de sala", (true, None, _) => "Conectando…",
+                        (_, _, true) => "Silenciado", _ => "En voz",
+                    };
+                    text(ui.painter(), r, r.left_center() - vec2(0.0, 8.0), Align2::LEFT_CENTER, &self.name, 13.5, INK);
+                    text(ui.painter(), r, r.left_center() + vec2(0.0, 9.0), Align2::LEFT_CENTER, status, 11.5, SOFT);
+                });
+            });
         });
+    }
+
+    fn mic_button(&mut self, ui: &mut Ui, size: f32, fill: Option<C>) {
+        let (kind, hint, color) = if self.muted { (Icon::MicOff, "Activar micrófono (Ctrl+M)", BERRY) }
+            else { (Icon::Mic, "Silenciar micrófono (Ctrl+M)", if fill.is_some() { INK } else { SOFT }) };
+        if icon_button(ui, size, kind, hint, color, fill) { self.toggle_mute(); }
     }
 
     pub(super) fn lobby(&mut self, ui: &mut Ui) {
-        heading(ui,"Salas de voz"); note(ui,"Conversa con quienes estén en tu red local.");
-        ui.add_space(13.0);
-        ui.horizontal(|ui| {
-            if button(ui,"+  Crear sala",true) { self.go(Page::Create); }
-            if button(ui,"Unirse por IP",false) { self.go(Page::Join); }
+        ui.add_space((ui.available_height() * 0.5 - 150.0).max(16.0));
+        ui.vertical_centered(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(88.0), Sense::hover());
+            nest(ui.painter(), r);
+            ui.add_space(10.0);
+            heading(ui, "Voz para tu red local");
+            note(ui, "Abre una sala o entra en una de la lista.");
+            ui.add_space(18.0);
+            if button(ui, "Crear sala", true) { self.go(Page::Create); }
+            if button(ui, "Unirse por IP", false) { self.go(Page::Join); }
         });
-        ui.add_space(24.0);
-        ui.horizontal(|ui| {
-            section(ui,"EN TU RED");
-            ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
-                if ui.add_enabled(self.searching.is_none(),egui::Button::new("Actualizar").frame(false)).clicked() { self.search(); }
-            });
-        });
-        if self.rooms.is_empty() {
-            tile().show(ui,|ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    wave(ui,40.0,VIOLET,SIDE);
-                    ui.vertical(|ui| {
-                        ui.strong(if self.searching.is_some() { "Buscando salas…" } else { "No se encontraron salas" });
-                        note(ui,"Crea una sala o introduce la IP del anfitrión.");
-                    });
-                });
-            });
-        }
-        let mut join = None;
-        for (addr,title) in &self.rooms {
-            tile().show(ui,|ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    wave(ui,34.0,GREEN,SIDE);
-                    ui.vertical(|ui| { ui.strong(title); note(ui,&addr.ip().to_string()); });
-                    ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
-                        if button(ui,"Entrar",false) { join = Some(*addr); }
-                    });
-                });
-            });
-        }
-        if let Some(addr) = join { self.open(Role::Guest(addr)); }
     }
 
     pub(super) fn form(&mut self, ui: &mut Ui) {
-        if ui.small_button("‹  Salas de voz").clicked() { self.go(Page::Lobby); return; }
-        ui.add_space(14.0);
-        let create = self.page == Page::Create;
-        heading(ui,if create { "Crear sala" } else { "Unirse por IP" });
-        ui.add_space(12.0); ui.label("Tu nombre");
-        ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(300.0).char_limit(40));
-        if create {
-            ui.label("Nombre de la sala");
-            ui.add(egui::TextEdit::singleline(&mut self.title).desired_width(300.0).char_limit(40));
-        } else {
-            ui.label("IPv4 del anfitrión");
-            ui.add(egui::TextEdit::singleline(&mut self.ip).hint_text("192.168.1.20").desired_width(300.0));
+        if ui.add(egui::Button::new(RichText::new("‹  Volver").color(SOFT)).frame(false)).clicked() {
+            self.go(Page::Lobby); return;
         }
-        ui.add_space(8.0);
-        if button(ui,if create { "Abrir sala" } else { "Conectar" },true) {
+        ui.add_space(10.0);
+        let create = self.page == Page::Create;
+        heading(ui, if create { "Crear sala" } else { "Unirse por IP" });
+        field(ui, "Tu nombre");
+        input(ui, &mut self.name, "", 40);
+        if create {
+            field(ui, "Nombre de la sala");
+            input(ui, &mut self.title, "", 40);
+        } else {
+            field(ui, "IPv4 del anfitrión");
+            input(ui, &mut self.ip, "192.168.1.20", 15);
+        }
+        ui.add_space(14.0);
+        if button(ui, if create { "Abrir sala" } else { "Conectar" }, true) {
             if create { self.open(Role::Host { room: self.title.trim().to_owned(), port: PORT }); }
-            else if let Ok(ip) = self.ip.trim().parse::<Ipv4Addr>() { self.open(Role::Guest((ip,PORT).into())); }
+            else if let Ok(ip) = self.ip.trim().parse::<Ipv4Addr>() { self.open(Role::Guest((ip, PORT).into())); }
             else { self.error = "Introduce una IPv4 válida, por ejemplo 192.168.1.20.".into(); }
         }
     }
 
     pub(super) fn settings(&mut self, ui: &mut Ui) {
-        heading(ui,"Ajustes de audio"); ui.add_space(12.0);
-        if self.session.is_some() { note(ui,"Sal de la sala para cambiar el dispositivo o el búfer."); }
-        ui.add_enabled_ui(self.session.is_none(),|ui| {
-            ui.label("Tu nombre"); ui.text_edit_singleline(&mut self.name);
-            picker(ui,"Micrófono",&mut self.input,&self.inputs);
-            picker(ui,"Salida",&mut self.output,&self.outputs);
-            ui.add_space(14.0); section(ui,"BÚFER DE REPRODUCCIÓN");
-            ui.radio_value(&mut self.delay,1,"Ethernet mínimo · 5 ms");
-            ui.radio_value(&mut self.delay,2,"Ethernet · 10 ms");
-            ui.radio_value(&mut self.delay,4,"Wi-Fi · 20 ms");
-            note(ui,"El búfer más largo tolera mejor las variaciones de llegada.");
+        heading(ui, "Ajustes de audio");
+        if self.session.is_some() { note(ui, "Sal de la sala para cambiar el dispositivo o el búfer."); }
+        ui.add_enabled_ui(self.session.is_none(), |ui| {
+            field(ui, "Tu nombre");
+            input(ui, &mut self.name, "", 40);
+            picker(ui, "Micrófono", &mut self.input, &self.inputs);
+            picker(ui, "Salida", &mut self.output, &self.outputs);
+            field(ui, "Búfer de reproducción");
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.delay, 1, "Mínimo · 5 ms");
+                ui.selectable_value(&mut self.delay, 2, "Ethernet · 10 ms");
+                ui.selectable_value(&mut self.delay, 4, "Wi-Fi · 20 ms");
+            });
+            note(ui, "Un búfer más largo tolera mejor las variaciones de llegada.");
         });
     }
 
     pub(super) fn room(&mut self, ui: &mut Ui, s: &Status) {
-        heading(ui,if s.room.is_empty() { "Conectando…" } else { &s.room });
-        if s.seat == Some(0) && !self.ips.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                note(ui,"Invitar por IP");
-                for ip in &self.ips {
-                    if ui.small_button(ip).on_hover_text("Copiar IP").clicked() { ui.ctx().copy_text(ip.clone()); }
+        ui.horizontal(|ui| {
+            heading(ui, if s.room.is_empty() { "Conectando…" } else { &s.room });
+            note(ui, &format!("{} / {}", s.names.len(), SEATS));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(room) = &self.session {
+                    let m = &room.audio.meters;
+                    let rtt = s.rtt_ms.map(|r| format!("RTT {r:.1} ms  ·  ")).unwrap_or_default();
+                    ui.add(egui::Label::new(RichText::new(format!("{rtt}búfer {} ms", self.delay * 5)).size(11.5).color(tint(SOFT, 0.6)))
+                        .sense(Sense::hover()))
+                        .on_hover_text(format!(
+                            "Bloques de audio: entrada {:.1} ms · salida {:.1} ms\nTramas ausentes: {}\nDescartes locales: {}",
+                            m.capture_block_us.load(Relaxed) as f32 / 1000.0, m.playback_block_us.load(Relaxed) as f32 / 1000.0,
+                            m.gaps.load(Relaxed), m.drops.load(Relaxed)));
+                }
+                if s.seat != Some(0) { return; }
+                for ip in self.ips.iter().rev() {
+                    let copied = self.copied.as_ref().is_some_and(|(v, at)| v == ip && at.elapsed() < Duration::from_millis(1400));
+                    let label = RichText::new(if copied { "Copiada" } else { ip }).size(12.5).color(if copied { EGG } else { SOFT });
+                    if ui.add(egui::Button::new(label).frame(false)).on_hover_text("Copiar IP para invitar").clicked() {
+                        ui.ctx().copy_text(ip.clone());
+                        self.copied = Some((ip.clone(), Instant::now()));
+                    }
                 }
             });
+        });
+
+        // Quién está: una franja de avatares, con anillo para quien habla.
+        let (cell, n) = (vec2(92.0, 96.0), s.names.len());
+        let per_row = ((ui.available_width() / cell.x) as usize).clamp(1, SEATS);
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), n.div_ceil(per_row).max(1) as f32 * cell.y + 8.0), Sense::hover());
+        for (i, (seat, name)) in s.names.iter().enumerate() {
+            let (line, col) = (i / per_row, i % per_row);
+            let c = area.left_top() + vec2(col as f32 * cell.x + 30.0, line as f32 * cell.y + 38.0);
+            let clip = Rect::from_min_size(c - vec2(34.0, 30.0), cell - vec2(6.0, 0.0));
+            avatar(ui.painter(), c, 24.0, name, *seat as usize, self.glow[*seat as usize]);
+            let label = if Some(*seat) == s.seat { "tú" } else { name.as_str() };
+            text(ui.painter(), clip, c + vec2(0.0, 40.0), Align2::CENTER_CENTER, label, 12.5, SOFT);
         }
-        ui.add_space(18.0);
-        section(ui,&format!("PARTICIPANTES   {} / {}",s.names.len(),SEATS));
-        for (seat,name) in &s.names {
-            let active = self.spoke[*seat as usize].is_some_and(|x| x.elapsed() < Duration::from_millis(320));
-            tile().show(ui,|ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    avatar(ui,name,*seat as usize,active); ui.strong(name);
-                    if Some(*seat) == s.seat { note(ui,"Tú"); }
-                    ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
-                        if active { ui.colored_label(GREEN,"Hablando"); }
-                        else if *seat == 0 { note(ui,"Anfitrión"); }
-                    });
-                });
-            });
-        }
-        ui.add_space(10.0);
-        let rtt = s.rtt_ms.map(|r| format!("   ·   RTT {r:.1} ms")).unwrap_or_default();
-        note(ui,&format!("Búfer {} ms{rtt}",self.delay*5));
-        if let Some(room) = &self.session {
-            let meters = &room.audio.meters;
-            note(ui,&format!("Bloques de audio: entrada {:.1} ms · salida {:.1} ms",
-                meters.capture_block_us.load(Relaxed) as f32 / 1000.0,
-                meters.playback_block_us.load(Relaxed) as f32 / 1000.0));
-            note(ui,&format!("Tramas ausentes: {}   ·   Descartes locales: {}",
-                room.audio.meters.gaps.load(Relaxed),room.audio.meters.drops.load(Relaxed)));
-        }
-        ui.add_space(8.0);
-        if button(ui,if s.seat == Some(0) { "Cerrar sala" } else { "Salir de la sala" },false) { self.leave(); }
+
+        // Lo que se dice por escrito: el historial de la sala y una sola línea para escribir.
+        let height = (ui.available_height() - 58.0).max(60.0);
+        egui::ScrollArea::vertical().max_height(height).auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            if self.chat.is_empty() {
+                ui.add_space(height * 0.5 - 16.0);
+                ui.vertical_centered(|ui| note(ui, "Nadie ha escrito todavía."));
+            }
+            let mut last = None;
+            for line in &self.chat {
+                let author = (line.seat, line.name.as_str());
+                if last != Some(author) {
+                    ui.add_space(9.0);
+                    ui.label(RichText::new(&line.name).size(12.5).color(plumage(line.seat as usize)));
+                    last = Some(author);
+                }
+                ui.label(RichText::new(&line.text).size(14.0).color(INK));
+            }
+        });
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let edit = ui.add(egui::TextEdit::singleline(&mut self.draft).hint_text("Escribe a la sala…")
+                .desired_width(ui.available_width() - 120.0).char_limit(400).margin(egui::Margin::symmetric(12, 10)));
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.send_chat();
+                edit.request_focus();
+            }
+            self.mic_button(ui, 40.0, Some(CARD));
+            let hint = if s.seat == Some(0) { "Cerrar sala" } else { "Salir de la sala" };
+            if icon_button(ui, 40.0, Icon::Leave, hint, BERRY, Some(CARD)) { self.leave(); }
+        });
     }
 }
 
+fn input(ui: &mut Ui, value: &mut String, hint: &str, limit: usize) {
+    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(288.0).char_limit(limit)
+        .margin(egui::Margin::symmetric(10, 8)));
+}
+
 fn picker(ui: &mut Ui, label: &str, current: &mut String, devices: &[String]) {
-    ui.label(label);
-    egui::ComboBox::from_id_salt(label).width(305.0)
+    field(ui, label);
+    egui::ComboBox::from_id_salt(label).width(308.0)
         .selected_text(if current.is_empty() { "Predeterminado de Windows" } else { current.as_str() })
-        .show_ui(ui,|ui| {
-            ui.selectable_value(current,String::new(),"Predeterminado de Windows");
-            for d in devices { ui.selectable_value(current,d.clone(),d); }
+        .show_ui(ui, |ui| {
+            ui.selectable_value(current, String::new(), "Predeterminado de Windows");
+            for d in devices { ui.selectable_value(current, d.clone(), d); }
         });
 }
