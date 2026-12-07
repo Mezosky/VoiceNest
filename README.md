@@ -43,6 +43,10 @@ VoiceNest runs on Windows 10 and 11, x64.
 
 **From a release.** Download `VoiceNest-Setup-x64.exe` from the [latest release](https://github.com/Mezosky/VoiceNest/releases/latest) and run it.
 
+**Updates.** When VoiceNest opens it asks GitHub which release is the latest. If yours is older, a small *Actualizar a vX.Y.Z* line appears at the bottom of the sidebar: one click downloads the installer, installs it silently and reopens the app. Without internet nothing happens and the app works as usual. This is the only connection VoiceNest makes outside your network, and it sends nothing about you. Everyone in a room should be on the same version.
+
+Publishing a release with a new `vX.Y.Z` tag is all it takes to ship an update: CI builds that tag, stamps the version into the app and attaches the installer.
+
 **From GitHub Actions.** Open the **Actions** tab, pick the latest **VoiceNest para Windows** run and download the **VoiceNest-Windows-x64** artifact. It contains `VoiceNest-Setup-x64.exe`.
 
 **From source.** You need:

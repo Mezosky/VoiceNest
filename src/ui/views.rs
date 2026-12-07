@@ -73,6 +73,17 @@ impl App {
                     text(ui.painter(), r, r.left_center() + vec2(0.0, 9.0), Align2::LEFT_CENTER, status, 11.5, SOFT);
                 });
             });
+            // Aviso de versión nueva: un clic la descarga, la instala y vuelve a abrir la app.
+            let (label, color, tag) = match self.updater.state() {
+                update::State::None => return,
+                update::State::Ready(tag) => (format!("Actualizar a {tag}"), STRAW, Some(tag)),
+                update::State::Downloading(tag) => (format!("Descargando {tag}…"), SOFT, None),
+                update::State::Failed(tag) => ("No se pudo descargar · reintentar".to_owned(), BERRY, Some(tag)),
+            };
+            let (r, resp) = row(ui, 30.0, false, tag.is_some());
+            text(ui.painter(), r, pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, &label, 12.5, color);
+            let resp = resp.on_hover_text(format!("Tienes la {}. Se cerrará y volverá a abrirse sola.", voicenest::update::version()));
+            if let (true, Some(tag)) = (resp.clicked(), tag) { self.updater.install(tag); }
         });
     }
 
