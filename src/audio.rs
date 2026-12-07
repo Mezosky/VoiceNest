@@ -137,6 +137,7 @@ where T: SizedSample + FromSample<f32> {
                         let Some(voice) = port.playback.pop() else { break };
                         mixer.push(voice);
                     }
+                    for seat in 0..voicenest::SEATS { mixer.set_volume(seat, port.meters.volume(seat as u8)); }
                     port.meters.gaps.fetch_add(mixer.render(&mut pcm), Relaxed);
                     index = 0;
                 }

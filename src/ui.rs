@@ -29,6 +29,8 @@ pub struct App {
     ips: Vec<String>, counts: [u64; SEATS], spoke: [Option<Instant>; SEATS],
     glow: [f32; SEATS], copied: Option<(String, Instant)>, ctx: egui::Context,
     chat: Vec<ChatLine>, draft: String, unread: usize, titled: usize,
+    /// Quién ocupa cada asiento, para devolver el volumen al 100 % cuando cambia la persona.
+    heard: [String; SEATS],
     /// Archivo del historial de la sala actual y hora del último mensaje ya guardado.
     log: Option<(PathBuf, u64)>,
     _tray: Option<tray::Tray>,
@@ -36,22 +38,29 @@ pub struct App {
     splash: Option<f64>,
 }
 
-fn history_file(room: &str) -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("APPDATA")?).join("VoiceNest").join("historial");
-    Some(history::file(&dir, room))
+fn data_dir() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?).join("VoiceNest")) }
+fn history_file(room: &str) -> Option<PathBuf> { Some(history::file(&data_dir()?.join("historial"), room)) }
+
+/// El nombre con el que se entró la última vez; la primera vez, un pájaro al azar.
+fn first_name() -> String {
+    const BIRDS: [&str; 12] = ["Gorrión", "Petirrojo", "Jilguero", "Colibrí", "Mirlo", "Golondrina",
+        "Zorzal", "Chincol", "Tordo", "Carpintero", "Loica", "Diuca"];
+    data_dir().and_then(|dir| std::fs::read_to_string(dir.join("nombre.txt")).ok())
+        .map(|name| name.trim().to_owned()).filter(|name| !name.is_empty() && name.len() <= 40)
+        .unwrap_or_else(|| BIRDS[rand::random::<usize>() % BIRDS.len()].to_owned())
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply(&cc.egui_ctx);
         let mut app = Self {
-            page: Page::Lobby, name: std::env::var("USERNAME").unwrap_or_else(|_| "Invitado".into()),
+            page: Page::Lobby, name: first_name(),
             title: "General".into(), ip: String::new(), rooms: Vec::new(), searching: None,
             input: String::new(), output: String::new(), inputs: Vec::new(), outputs: Vec::new(),
             delay: 2, muted: false, error: String::new(), audio: None, session: None, audio_errors: None,
             ips: Vec::new(), counts: [0; SEATS], spoke: [None; SEATS],
             glow: [0.0; SEATS], copied: None, ctx: cc.egui_ctx.clone(),
-            chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None,
+            chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None, heard: Default::default(),
             _tray: tray::Tray::new(cc, ICON.to_vec()),
             splash: Some(f64::NAN),
         };
@@ -85,7 +94,11 @@ impl App {
         match result {
             Ok((s, audio, rx)) => {
                 self.session = Some(s); self.audio = Some(audio); self.audio_errors = Some(rx);
+                if let Some(dir) = data_dir() {
+                    let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join("nombre.txt"), self.name.trim()));
+                }
                 self.counts.fill(0); self.spoke.fill(None); self.glow.fill(0.0); self.ips.clear();
+                self.heard = Default::default();
                 if hosting {
                     if let Ok(addrs) = if_addrs::get_if_addrs() {
                         self.ips = addrs.iter().filter(|a| !a.is_loopback()).filter_map(|a| match a.ip() {
@@ -173,6 +186,38 @@ impl App {
     }
 }
 
+/// Arrastra la ventana desde una zona de la aplicación; el doble clic la maximiza.
+fn window_handle(ctx: &egui::Context, area: &egui::Response) {
+    if area.double_clicked() {
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if area.drag_started_by(egui::PointerButton::Primary) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+/// Sin marco de Windows, los bordes de la ventana se redimensionan desde aquí.
+fn window_edges(ctx: &egui::Context) {
+    use egui::{viewport::ResizeDirection as D, CursorIcon as I};
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) { return; }
+    let rect = ctx.screen_rect();
+    ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("marco")))
+        .rect_stroke(rect, 0, egui::Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
+    let Some(at) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let grip = 5.0;
+    let (west, east) = (at.x < rect.left() + grip, at.x > rect.right() - grip);
+    let (north, south) = (at.y < rect.top() + grip, at.y > rect.bottom() - grip);
+    let (direction, cursor) = match (west, east, north, south) {
+        (true, _, true, _) => (D::NorthWest, I::ResizeNwSe), (_, true, _, true) => (D::SouthEast, I::ResizeNwSe),
+        (_, true, true, _) => (D::NorthEast, I::ResizeNeSw), (true, _, _, true) => (D::SouthWest, I::ResizeNeSw),
+        (true, ..) => (D::West, I::ResizeHorizontal), (_, true, ..) => (D::East, I::ResizeHorizontal),
+        (_, _, true, _) => (D::North, I::ResizeVertical), (_, _, _, true) => (D::South, I::ResizeVertical),
+        _ => return,
+    };
+    ctx.set_cursor_icon(cursor);
+    if ctx.input(|i| i.pointer.primary_pressed()) { ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction)); }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         // Fuera de una sala la ventana solo se repinta con la entrada o al terminar una búsqueda.
@@ -193,6 +238,10 @@ impl eframe::App for App {
                 let active = self.spoke[i].is_some_and(|x| x.elapsed() < Duration::from_millis(320));
                 self.glow[i] = ctx.animate_bool_with_time(egui::Id::new(("voz", i)), active, 0.15);
             }
+            for (seat, name) in &s.names {
+                let known = &mut self.heard[*seat as usize];
+                if known != name { known.clone_from(name); room.audio.meters.set_volume(*seat, 100); }
+            }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::M)) { self.toggle_mute(); }
         }
         self.read_chat(ctx, &s);
@@ -201,10 +250,26 @@ impl eframe::App for App {
             let title = if self.unread == 0 { "VoiceNest".to_owned() } else { format!("({}) VoiceNest", self.unread) };
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
-        if self.splash(ctx) { return; }
+        if self.splash(ctx) { window_edges(ctx); return; }
         egui::SidePanel::left("navigation").exact_width(216.0).resizable(false).show_separator_line(false)
             .frame(Frame::new().fill(SIDE).inner_margin(12)).show(ctx, |ui| self.sidebar(ui, &s));
-        egui::CentralPanel::default().frame(Frame::new().fill(BASE).inner_margin(28)).show(ctx, |ui| {
+        // Barra de título propia: se arrastra desde ella y lleva los tres botones de la ventana.
+        egui::TopBottomPanel::top("titulo").exact_height(32.0).show_separator_line(false)
+            .frame(Frame::new().fill(BASE)).show(ctx, |ui| {
+                let handle = ui.interact(ui.max_rect(), ui.id().with("arrastre"), egui::Sense::click_and_drag());
+                window_handle(ctx, &handle);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    if caption(ui, Caption::Close) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                    if caption(ui, if maximized { Caption::Restore } else { Caption::Maximize }) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                    }
+                    if caption(ui, Caption::Minimize) { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+                });
+            });
+        let margin = egui::Margin { left: 28, right: 28, top: 2, bottom: 24 };
+        egui::CentralPanel::default().frame(Frame::new().fill(BASE).inner_margin(margin)).show(ctx, |ui| {
             if !self.error.is_empty() {
                 ui.colored_label(BERRY, &self.error); ui.add_space(8.0);
             }
@@ -217,5 +282,6 @@ impl eframe::App for App {
                 }
             }
         });
+        window_edges(ctx);
     }
 }

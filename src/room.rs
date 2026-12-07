@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -44,6 +44,8 @@ pub struct Meters {
     pub capture_block_us: AtomicU32,
     pub playback_block_us: AtomicU32,
     activity: [AtomicU64; SEATS],
+    /// Volumen de cada asiento como diferencia respecto al 100 %, para que el valor inicial sea cero.
+    trim: [AtomicI32; SEATS],
 }
 
 impl Meters {
@@ -54,6 +56,12 @@ impl Meters {
     }
 
     pub fn activity(&self, seat: u8) -> u64 { self.activity[seat as usize].load(Relaxed) }
+
+    /// Volumen con el que este equipo oye a un asiento, en tanto por ciento.
+    pub fn volume(&self, seat: u8) -> u32 { (100 + self.trim[seat as usize].load(Relaxed)).max(0) as u32 }
+    pub fn set_volume(&self, seat: u8, percent: u32) {
+        self.trim[seat as usize].store(percent.min(crate::mixer::MAX_VOLUME) as i32 - 100, Relaxed);
+    }
 }
 
 pub struct Captured {

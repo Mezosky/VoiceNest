@@ -120,95 +120,164 @@ impl Canvas<'_> {
     }
 }
 
-/// El pajarito de perfil, mirando a la derecha, en un cuadro de lado `k` con esquina en `corner`.
-/// `lift` levanta el ala (0 plegada, 1 arriba) y `blink` cierra el ojo.
-fn songbird(c: &Canvas, corner: (f32, f32), k: f32, lift: f32, blink: f32, legs: bool) {
-    let to = |(x, y): (f32, f32)| (corner.0 + x * k, corner.1 + y * k);
-    let path = |start: (f32, f32), curves: &[[(f32, f32); 3]]| {
-        let mut out = vec![to(start)];
-        for [c1, c2, end] in curves { cubic(&mut out, to(*c1), to(*c2), to(*end)); }
-        out
-    };
-    // El ala nace en el hombro y gira sobre él.
-    let wing = |angle: f32, color: C| {
-        let pivot = (0.63, 0.40);
-        let place = |v: (f32, f32)| { let (x, y) = turn((v.0 - pivot.0, v.1 - pivot.1), angle); (pivot.0 + x, pivot.1 + y) };
-        c.shape(&path(place((0.66, 0.37)), &[
-            [place((0.50, 0.30)), place((0.30, 0.42)), place((0.13, 0.66))],
-            [place((0.30, 0.66)), place((0.52, 0.62)), place((0.66, 0.37))],
-        ]), color);
-    };
-    if lift > 0.02 { wing(lift * 1.9 - 0.25, tint(STRAW_DEEP, 0.72)); }
-    if legs {
-        for x in [0.50, 0.60] {
-            c.p.line_segment([c.at(to((x, 0.80))), c.at(to((x + 0.02, 0.97)))], Stroke::new(0.035 * k * c.size, c.ink(STRAW_DEEP)));
-        }
+/// Colores de un pájaro: lomo, coronilla, mejilla, vientre, tres capas del ala y cola.
+struct Plumage { back: C, cap: C, cheek: C, belly: C, wing: [C; 3], tail: [C; 2] }
+
+/// Lomo verde azulado y mejilla melocotón.
+const TEAL: Plumage = Plumage {
+    back: C::from_rgb(40, 116, 112), cap: C::from_rgb(64, 156, 148), cheek: C::from_rgb(242, 172, 130),
+    belly: C::from_rgb(240, 234, 218), wing: [C::from_rgb(30, 92, 92), C::from_rgb(128, 214, 205), C::from_rgb(240, 234, 218)],
+    tail: [C::from_rgb(30, 92, 92), C::from_rgb(22, 68, 70)],
+};
+/// Coronilla anaranjada, lomo pizarra y una franja pajiza en el ala.
+const RUSSET: Plumage = Plumage {
+    back: C::from_rgb(98, 110, 128), cap: C::from_rgb(238, 146, 72), cheek: C::from_rgb(250, 244, 226),
+    belly: C::from_rgb(248, 240, 216), wing: [C::from_rgb(70, 80, 98), C::from_rgb(228, 180, 94), C::from_rgb(248, 240, 216)],
+    tail: [C::from_rgb(70, 80, 98), C::from_rgb(235, 118, 102)],
+};
+const BEAK: [C; 2] = [C::from_rgb(58, 62, 70), C::from_rgb(96, 100, 108)];
+const LEG: C = C::from_rgb(168, 122, 88);
+
+/// Un pájaro de perfil en un cuadro de lado `k` con esquina en `corner`. Mira a la derecha,
+/// o a la izquierda con `mirror`. `lift` levanta el ala (0 plegada, 1 arriba) y `blink` cierra el ojo.
+struct Bird<'a> { c: &'a Canvas<'a>, look: &'a Plumage, corner: (f32, f32), k: f32, mirror: bool }
+
+impl Bird<'_> {
+    fn to(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (self.corner.0 + if self.mirror { 1.0 - x } else { x } * self.k, self.corner.1 + y * self.k)
     }
-    // Cuerpo: coronilla, lomo, cola larga, vientre redondo y pecho hasta la garganta.
-    c.shape(&path((0.875, 0.255), &[
-        [(0.84, 0.13), (0.66, 0.08), (0.56, 0.17)],
-        [(0.46, 0.25), (0.35, 0.40), (0.25, 0.50)],
-        [(0.17, 0.58), (0.08, 0.67), (0.0, 0.77)],
-        [(0.01, 0.79), (0.03, 0.81), (0.05, 0.82)],
-        [(0.14, 0.76), (0.24, 0.72), (0.33, 0.71)],
-        [(0.42, 0.86), (0.66, 0.90), (0.78, 0.71)],
-        [(0.88, 0.57), (0.91, 0.45), (0.875, 0.345)],
-    ]), STRAW);
-    // Pecho claro, como el de un petirrojo visto a contraluz.
-    c.shape(&path((0.872, 0.36), &[
-        [(0.90, 0.50), (0.86, 0.62), (0.76, 0.72)],
-        [(0.68, 0.80), (0.56, 0.84), (0.47, 0.81)],
-        [(0.62, 0.76), (0.76, 0.62), (0.872, 0.36)],
-    ]), tint(INK, 0.92));
-    c.fill([to((0.868, 0.247)), to((1.0, 0.305)), to((0.868, 0.352))], BERRY);
-    wing(lift * 1.9, STRAW_DEEP);
-    c.oval(to((0.79, 0.222)), (0.024 * k, 0.026 * k * (1.0 - 0.9 * blink)), 0.0, FLOOR);
+    fn path(&self, start: (f32, f32), curves: &[[(f32, f32); 3]], color: C) {
+        let mut out = vec![self.to(start)];
+        for [c1, c2, end] in curves { cubic(&mut out, self.to(*c1), self.to(*c2), self.to(*end)); }
+        self.c.shape(&out, color);
+    }
+    fn oval(&self, center: (f32, f32), radius: (f32, f32), angle: f32, color: C) {
+        let angle = if self.mirror { -angle } else { angle };
+        self.c.oval(self.to(center), (radius.0 * self.k, radius.1 * self.k), angle, color);
+    }
+    fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: C) {
+        let c = self.c;
+        c.p.line_segment([c.at(self.to(from)), c.at(self.to(to))], Stroke::new((width * self.k * c.size).max(1.0), c.ink(color)));
+    }
+
+    /// El ala gira sobre el hombro: primarias en abanico, cobertoras encima y un brillo en el hombro.
+    fn wing(&self, angle: f32, shade: f32) {
+        let (pivot, axis) = ((0.65, 0.39), 2.655);
+        let along = |reach: f32, off: f32, spin: f32| {
+            let (x, y) = turn((reach, off), axis + angle + spin);
+            (pivot.0 + x, pivot.1 + y)
+        };
+        let tone = |color: C| if shade < 1.0 { tint(color, shade) } else { color };
+        let w = &self.look.wing;
+        for (i, spin) in [0.30, 0.17, 0.04, -0.09].into_iter().enumerate() {
+            self.oval(along(0.37, 0.0, spin), (0.20, 0.04), axis + angle + spin, tone(if i % 2 == 0 { w[0] } else { w[2] }));
+        }
+        for (i, spin) in [0.26, 0.10, -0.06].into_iter().enumerate() {
+            self.oval(along(0.25, 0.0, spin), (0.15, 0.05), axis + angle + spin, tone(if i == 1 { w[1] } else { w[0] }));
+        }
+        self.oval(along(0.15, 0.0, 0.06), (0.16, 0.085), axis + angle + 0.06, tone(w[0]));
+        self.oval(along(0.10, -0.012, 0.0), (0.085, 0.042), axis + angle, tone(w[1]));
+    }
+
+    fn draw(&self, lift: f32, blink: f32, legs: bool) {
+        let look = self.look;
+        if lift > 0.02 { self.wing(-lift * 1.75 + 0.3, 0.7); }
+        // Cola: dos plumas largas.
+        for (i, (from, to, upper, lower)) in [
+            ((0.32, 0.56), (0.03, 0.92), (0.14, 0.66), (0.24, 0.82)),
+            ((0.30, 0.50), (-0.05, 0.82), (0.09, 0.56), (0.17, 0.74)),
+        ].into_iter().enumerate() {
+            self.c.swoosh(self.to(from), self.to(to), self.to(upper), self.to(lower), 1.0, look.tail[1 - i]);
+        }
+        if legs {
+            for x in [0.48, 0.60] {
+                self.line((x, 0.80), (x + 0.02, 0.965), 0.026, LEG);
+                self.line((x - 0.045, 0.975), (x + 0.085, 0.975), 0.024, LEG);
+            }
+        }
+        // Cuerpo: coronilla, lomo, vientre redondo y pecho hasta la garganta.
+        let crown = [(0.84, 0.13), (0.66, 0.08), (0.56, 0.17)];
+        let back = [(0.46, 0.25), (0.35, 0.40), (0.25, 0.50)];
+        self.path((0.875, 0.255), &[
+            crown, back,
+            [(0.26, 0.60), (0.30, 0.68), (0.36, 0.73)],
+            [(0.46, 0.86), (0.66, 0.90), (0.78, 0.71)],
+            [(0.88, 0.57), (0.91, 0.45), (0.875, 0.345)],
+        ], look.belly);
+        // Sombra suave bajo el vientre para dar volumen.
+        self.path((0.36, 0.73), &[
+            [(0.46, 0.86), (0.66, 0.90), (0.78, 0.71)],
+            [(0.66, 0.82), (0.50, 0.82), (0.36, 0.73)],
+        ], tint(look.back, 0.22));
+        self.oval((0.80, 0.315), (0.068, 0.05), -0.25, look.cheek);
+        // Manto: del pico a la rabadilla, por encima del ojo.
+        self.path((0.875, 0.255), &[
+            crown, back,
+            [(0.36, 0.57), (0.50, 0.57), (0.60, 0.47)],
+            [(0.68, 0.40), (0.70, 0.33), (0.75, 0.295)],
+            [(0.79, 0.27), (0.83, 0.262), (0.875, 0.255)],
+        ], look.back);
+        self.path((0.875, 0.255), &[
+            crown,
+            [(0.64, 0.20), (0.72, 0.215), (0.77, 0.2)],
+            [(0.81, 0.19), (0.85, 0.22), (0.875, 0.255)],
+        ], look.cap);
+        self.c.fill([self.to((0.866, 0.246)), self.to((1.0, 0.298)), self.to((0.866, 0.302))], BEAK[0]);
+        self.c.fill([self.to((0.866, 0.302)), self.to((0.972, 0.304)), self.to((0.866, 0.348))], BEAK[1]);
+        self.wing(-lift * 1.75, 1.0);
+        // Ojo con un punto de luz.
+        self.oval((0.79, 0.238), (0.027, 0.029 * (1.0 - 0.9 * blink)), 0.0, FLOOR);
+        if blink < 0.5 { self.oval((0.798, 0.229), (0.009, 0.009), 0.0, INK); }
+    }
 }
 
-/// El emblema: el nido y un pajarito posado en el borde.
+/// El emblema: el nido y dos pájaros posados en el borde, uno frente al otro.
 pub fn mark(p: &Painter, r: Rect) {
     let size = r.width().min(r.height());
     let c = Canvas { p, origin: r.center() - vec2(0.5, 0.60) * size, size, alpha: 1.0 };
-    songbird(&c, (0.10, 0.235), 0.34, 0.0, 0.0, true);
+    Bird { c: &c, look: &TEAL, corner: (0.065, 0.214), k: 0.37, mirror: false }.draw(0.0, 0.0, true);
+    Bird { c: &c, look: &RUSSET, corner: (0.60, 0.20), k: 0.325, mirror: true }.draw(0.0, 0.0, true);
     c.nest([1.0; 3], INK);
 }
 
-/// La apertura: el nido se traza, el pajarito asoma, aletea y saluda por el megáfono.
+/// Batido de alas entre dos instantes: sube y baja `beats` veces y se apaga.
+fn flutter(t: f32, from: f32, to: f32, beats: f32) -> f32 {
+    let f = span(t, from, to);
+    if f <= 0.0 || f >= 1.0 { 0.0 } else { (0.5 - 0.5 * (f * TAU * beats).cos()) * (1.0 - f).powf(0.35) }
+}
+
+/// La apertura: el nido se traza, asoman dos pájaros y uno le canta al otro.
 /// `t` son los segundos desde que se abrió la ventana.
 pub fn splash(p: &Painter, r: Rect, t: f32) {
     let size = r.width().min(r.height()) * 0.46;
     let c = Canvas { p, origin: r.center() - vec2(0.5, 0.62) * size, size, alpha: 1.0 };
 
-    // El pajarito sube desde dentro del nido y se mece con cada aleteo.
-    let flap = span(t, 0.75, 1.85);
-    let beat = if flap > 0.0 && flap < 1.0 { (0.5 - 0.5 * (flap * TAU * 4.0).cos()) * (1.0 - flap).powf(0.35) } else { 0.0 };
-    let rise = (1.0 - overshoot(span(t, 0.3, 0.78))) * 0.36 - beat * 0.03;
-    let bird = Canvas { alpha: span(t, 0.3, 0.42), ..c };
-    let (corner, k) = ((0.20, 0.135 + rise), 0.56);
-    let blink = 1.0 - (span(t, 1.5, 1.66) * 2.0 - 1.0).abs();
-    songbird(&bird, corner, k, beat, blink, false);
+    // El segundo pájaro asoma después y aletea cuando el primero canta.
+    let startle = flutter(t, 2.05, 2.75, 3.0);
+    let beat = flutter(t, 1.25, 1.75, 2.0).max(startle);
+    let rise = (1.0 - overshoot(span(t, 0.85, 1.3))) * 0.34 - beat * 0.025 - startle * 0.03;
+    let friend = Canvas { alpha: span(t, 0.85, 0.97), ..c };
+    Bird { c: &friend, look: &RUSSET, corner: (0.565, 0.215 + rise), k: 0.43, mirror: true }
+        .draw(beat, 1.0 - (span(t, 2.2, 2.36) * 2.0 - 1.0).abs(), false);
 
-    let megaphone = overshoot(span(t, 1.8, 2.15));
-    if megaphone > 0.0 {
-        // Lo sujeta con el pico, apuntando hacia arriba.
-        let (mouth, dir) = ((corner.0 + 0.985 * k, corner.1 + 0.3 * k), turn((1.0, 0.0), -0.5));
-        let side = (-dir.1, dir.0);
-        let reach = 0.2 * megaphone;
-        let point = |along: f32, across: f32| (mouth.0 + dir.0 * along + side.0 * across, mouth.1 + dir.1 * along + side.1 * across);
-        bird.fill([point(0.0, -0.02), point(reach, -0.085 * megaphone), point(reach, 0.085 * megaphone), point(0.0, 0.02)], EGG);
-        bird.oval(point(reach, 0.0), (0.022 * megaphone, 0.091 * megaphone), -0.5, INK);
-        // Tres ondas salen del megáfono, una tras otra.
-        for wave in 0..3 {
-            let life = span(t, 2.1 + 0.13 * wave as f32, 2.8 + 0.13 * wave as f32);
-            if life <= 0.0 || life >= 1.0 { continue; }
-            let radius = 0.07 + 0.075 * wave as f32 + 0.07 * ease(life);
-            let center = point(reach, 0.0);
-            let arc = (0..=14).map(|i| {
-                let (x, y) = turn((radius, 0.0), -0.5 + (i as f32 / 14.0 - 0.5) * 1.15);
-                c.at((center.0 + x, center.1 + y))
-            }).collect();
-            p.add(Shape::line(arc, Stroke::new(0.02 * size, tint(EGG, (life * PI).sin()))));
-        }
+    // El primero sube desde dentro del nido y se mece con cada aleteo.
+    let beat = flutter(t, 0.75, 1.7, 4.0);
+    let rise = (1.0 - overshoot(span(t, 0.3, 0.78))) * 0.36 - beat * 0.03;
+    let first = Canvas { alpha: span(t, 0.3, 0.42), ..c };
+    let (corner, k) = ((0.03, 0.135 + rise), 0.5);
+    Bird { c: &first, look: &TEAL, corner, k, mirror: false }.draw(beat, 1.0 - (span(t, 1.5, 1.66) * 2.0 - 1.0).abs(), false);
+
+    // Canta: tres ondas salen del pico, una tras otra.
+    let beak = (corner.0 + 1.03 * k, corner.1 + 0.3 * k);
+    for wave in 0..3 {
+        let life = span(t, 1.95 + 0.13 * wave as f32, 2.7 + 0.13 * wave as f32);
+        if life <= 0.0 || life >= 1.0 { continue; }
+        let radius = 0.035 + 0.05 * wave as f32 + 0.05 * ease(life);
+        let arc = (0..=14).map(|i| {
+            let (x, y) = turn((radius, 0.0), -1.3 + (i as f32 / 14.0 - 0.5) * 1.2);
+            c.at((beak.0 + x, beak.1 + y))
+        }).collect();
+        p.add(Shape::line(arc, Stroke::new(0.016 * size, tint(EGG, (life * PI).sin()))));
     }
 
     c.nest([ease(span(t, 0.0, 0.42)), ease(span(t, 0.1, 0.52)), ease(span(t, 0.2, 0.6))], INK);
