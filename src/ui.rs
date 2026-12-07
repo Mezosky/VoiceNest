@@ -1,4 +1,6 @@
+mod bird;
 mod style;
+mod tray;
 mod views;
 use style::*;
 use crate::audio::{self, Audio};
@@ -12,9 +14,8 @@ use voicenest::history;
 use voicenest::room::{self, ChatLine, Role, Session, Status};
 use voicenest::SEATS;
 
-pub fn icon() -> egui::IconData {
-    egui::IconData { rgba: include_bytes!("../assets/icon.rgba").to_vec(), width: 64, height: 64 }
-}
+const ICON: &[u8] = include_bytes!("../assets/icon.rgba");
+pub fn icon() -> egui::IconData { egui::IconData { rgba: ICON.to_vec(), width: 64, height: 64 } }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page { Lobby, Create, Join, Settings, Room }
@@ -30,6 +31,9 @@ pub struct App {
     chat: Vec<ChatLine>, draft: String, unread: usize, titled: usize,
     /// Archivo del historial de la sala actual y hora del último mensaje ya guardado.
     log: Option<(PathBuf, u64)>,
+    _tray: Option<tray::Tray>,
+    /// Segundos de la entrada de egui en que empezó la apertura; `None` cuando ya terminó.
+    splash: Option<f64>,
 }
 
 fn history_file(room: &str) -> Option<PathBuf> {
@@ -48,6 +52,8 @@ impl App {
             ips: Vec::new(), counts: [0; SEATS], spoke: [None; SEATS],
             glow: [0.0; SEATS], copied: None, ctx: cc.egui_ctx.clone(),
             chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None,
+            _tray: tray::Tray::new(cc, ICON.to_vec()),
+            splash: Some(f64::NAN),
         };
         app.search(); app
     }
@@ -70,7 +76,7 @@ impl App {
         self.chat = self.log.as_ref().map(|(path, _)| history::load(path)).unwrap_or_default();
         if let (Some((_, saved)), Some(last)) = (&mut self.log, self.chat.last()) { *saved = last.at; }
         let result = (|| -> anyhow::Result<_> {
-            let s = Session::open_with_history(role, self.name.trim(), self.chat.clone())?;
+            let s = Session::open_with_history(role, self.name.trim(), self.chat.clone(), Some(Box::new(tray::alert)))?;
             s.audio.meters.muted.store(self.muted, Relaxed);
             let (tx, rx) = bounded(2);
             let audio = Audio::start(s.audio.clone(), &self.input, &self.output, self.delay, tx)?;
@@ -118,7 +124,6 @@ impl App {
             });
         }
         let watching = self.page == Page::Room && ctx.input(|i| i.focused);
-        let before = self.unread;
         for line in room.chat.try_iter() {
             if let Some((path, saved)) = &mut self.log {
                 if line.at > *saved && history::append(path, &line).is_ok() { *saved = line.at; }
@@ -127,7 +132,6 @@ impl App {
             self.chat.push(line);
         }
         if watching { self.unread = 0; }
-        if self.unread > before { ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational)); }
     }
 
     fn send_chat(&mut self) {
@@ -142,6 +146,30 @@ impl App {
             self.inputs = audio::devices(true); self.outputs = audio::devices(false);
         }
         self.page = page;
+    }
+}
+
+impl App {
+    /// Dibuja la apertura mientras dura. Un clic o una tecla la saltan.
+    fn splash(&mut self, ctx: &egui::Context) -> bool {
+        let Some(start) = &mut self.splash else { return false };
+        let (now, skip) = ctx.input(|i| (i.time, i.pointer.any_click() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))));
+        if start.is_nan() { *start = now; }
+        let t = (now - *start) as f32;
+        if t >= bird::SPLASH || skip { self.splash = None; return false; }
+        egui::CentralPanel::default().frame(Frame::new().fill(SIDE)).show(ctx, |ui| {
+            let r = ui.max_rect();
+            bird::splash(ui.painter(), r, t);
+            let size = r.width().min(r.height());
+            let shown = ((t - 1.0) / 0.45).clamp(0.0, 1.0);
+            ui.painter().text(r.center() + egui::vec2(0.0, size * 0.23 + (1.0 - shown) * 8.0), egui::Align2::CENTER_CENTER,
+                "VoiceNest", egui::FontId::proportional(size * 0.062), tint(INK, shown));
+            // Fundido final hacia la aplicación.
+            let out = ((t - (bird::SPLASH - 0.3)) / 0.3).clamp(0.0, 1.0);
+            ui.painter().rect_filled(r, 0, tint(BASE, out));
+        });
+        ctx.request_repaint();
+        true
     }
 }
 
@@ -173,6 +201,7 @@ impl eframe::App for App {
             let title = if self.unread == 0 { "VoiceNest".to_owned() } else { format!("({}) VoiceNest", self.unread) };
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
+        if self.splash(ctx) { return; }
         egui::SidePanel::left("navigation").exact_width(216.0).resizable(false).show_separator_line(false)
             .frame(Frame::new().fill(SIDE).inner_margin(12)).show(ctx, |ui| self.sidebar(ui, &s));
         egui::CentralPanel::default().frame(Frame::new().fill(BASE).inner_margin(28)).show(ctx, |ui| {

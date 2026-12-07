@@ -1,5 +1,6 @@
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use voicenest::room::{Captured, ChatLine, Role, Session};
@@ -52,7 +53,10 @@ fn read(s: &Session, seat: u8, name: &str, text: &str) -> u64 {
 #[test]
 fn chat_reaches_everyone_in_order_and_late_guests_get_the_history() {
     let old = ChatLine { at: 10, seat: 3, name: "Dani".into(), text: "ayer".into() };
-    let host = Session::open_with_history(Role::Host { room: "Chat".into(), port: 0 }, "Ana", vec![old]).unwrap();
+    let notices = Arc::new(AtomicUsize::new(0));
+    let count = notices.clone();
+    let host = Session::open_with_history(Role::Host { room: "Chat".into(), port: 0 }, "Ana", vec![old],
+        Some(Box::new(move || { count.fetch_add(1, Relaxed); }))).unwrap();
     let addr: SocketAddr = (Ipv4Addr::LOCALHOST, host.addr.port()).into();
     let b = Session::open(Role::Guest(addr), "Bea").unwrap();
     until(|| b.status.lock().unwrap().seat.is_some());
@@ -80,4 +84,6 @@ fn chat_reaches_everyone_in_order_and_late_guests_get_the_history() {
         assert_eq!((line.at, &line.text), (*at, text));
     }
     assert!(host.chat.is_empty() && b.chat.is_empty() && c.chat.is_empty());
+    // Dos mensajes de Bea avisan a la anfitriona; el suyo propio y el historial no.
+    assert_eq!(notices.load(Relaxed), 2);
 }

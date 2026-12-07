@@ -6,7 +6,7 @@ use voicenest::PORT;
 impl App {
     pub(super) fn sidebar(&mut self, ui: &mut Ui, s: &Status) {
         let (r, _) = row(ui, 40.0, false, false);
-        nest(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y - 2.0), Vec2::splat(32.0)));
+        bird::mark(ui.painter(), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(34.0)));
         text(ui.painter(), r, pos2(r.left() + 46.0, r.center().y), Align2::LEFT_CENTER, "VoiceNest", 17.0, INK);
         ui.add_space(14.0);
 
@@ -85,7 +85,7 @@ impl App {
         ui.add_space((ui.available_height() * 0.5 - 150.0).max(16.0));
         ui.vertical_centered(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(88.0), Sense::hover());
-            nest(ui.painter(), r);
+            bird::mark(ui.painter(), r);
             ui.add_space(10.0);
             heading(ui, "Voz para tu red local");
             note(ui, "Abre una sala o entra en una de la lista.");

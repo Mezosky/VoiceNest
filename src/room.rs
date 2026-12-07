@@ -68,6 +68,9 @@ pub struct AudioPort {
     pub meters: Arc<Meters>,
 }
 
+/// Aviso de un mensaje ajeno recién llegado. Se llama desde el hilo de la sala.
+pub type Notice = Box<dyn Fn() + Send>;
+
 pub enum Role {
     Host { room: String, port: u16 },
     Guest(SocketAddr),
@@ -94,7 +97,7 @@ impl Drop for Session {
 fn invalid(text: &str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, text) }
 
 impl Session {
-    pub fn open(role: Role, name: &str) -> io::Result<Self> { Self::open_with_history(role, name, Vec::new()) }
+    pub fn open(role: Role, name: &str) -> io::Result<Self> { Self::open_with_history(role, name, Vec::new(), None) }
 
     /// Envía un mensaje de chat. Devuelve `false` si está vacío o supera el límite.
     pub fn say(&self, text: &str) -> bool {
@@ -102,8 +105,9 @@ impl Session {
         wire::text(text.as_bytes()).is_some() && self.say.send(text.to_owned()).is_ok()
     }
 
-    /// Como `open`; el anfitrión arranca con `history` para que la sala recuerde su chat.
-    pub fn open_with_history(role: Role, name: &str, history: Vec<ChatLine>) -> io::Result<Self> {
+    /// Como `open`; el anfitrión arranca con `history` para que la sala recuerde su chat,
+    /// y `notice` avisa de cada mensaje de otra persona.
+    pub fn open_with_history(role: Role, name: &str, history: Vec<ChatLine>, notice: Option<Notice>) -> io::Result<Self> {
         if wire::name(name.as_bytes()).is_none() { return Err(invalid("El nombre debe ocupar entre 1 y 40 bytes.")); }
         let bind_port = match &role {
             Role::Host { room, port } => {
@@ -121,7 +125,7 @@ impl Session {
         let (chat_tx, chat) = crossbeam_channel::unbounded();
         let status = Arc::new(Mutex::new(Status::default()));
         let audio = AudioPort { capture, playback: Arc::new(ArrayQueue::new(64)), meters: Arc::new(Meters::default()) };
-        let link = Link { sock, status: status.clone(), playback: audio.playback.clone(), meters: audio.meters.clone(), chat: chat_tx };
+        let link = Link { sock, status: status.clone(), playback: audio.playback.clone(), meters: audio.meters.clone(), chat: chat_tx, notice };
         let user = name.to_owned();
         let worker = thread::Builder::new().name("voicenest-room".into()).spawn(move || {
             if let Err(e) = run(&link, role, user, history, frames, says, quit) { link.status.lock().unwrap().error = Some(e.to_string()); }
@@ -137,6 +141,7 @@ struct Link {
     playback: Arc<ArrayQueue<Voice>>,
     meters: Arc<Meters>,
     chat: Sender<ChatLine>,
+    notice: Option<Notice>,
 }
 
 fn send(sock: &UdpSocket, dest: SocketAddr, kind: u8, key: u64, seat: u8, sequence: u32, body: &[u8]) {
@@ -146,6 +151,12 @@ fn send(sock: &UdpSocket, dest: SocketAddr, kind: u8, key: u64, seat: u8, sequen
 }
 
 impl Link {
+    fn deliver(&self, line: ChatLine, own: u8) {
+        let mine = line.seat == own;
+        let _ = self.chat.send(line);
+        if let (false, Some(notice)) = (mine, &self.notice) { notice(); }
+    }
+
     fn play(&self, m: Message<'_>, seat: u8) {
         let voice = Voice { seat, sequence: m.sequence, pcm: wire::read_pcm(m.body) };
         self.meters.note_voice(seat, &voice.pcm);
@@ -187,7 +198,7 @@ impl Host {
         let line = ChatLine { at, seat, name, text: text.to_owned() };
         let index = self.base + self.log.len() as u32;
         for p in &self.peers { self.text(link, p, index, &line, id); }
-        let _ = link.chat.send(line.clone());
+        link.deliver(line.clone(), 0);
         self.log.push_back((line, id));
         if self.log.len() > HISTORY { self.log.pop_front(); self.base += 1; }
     }
@@ -309,7 +320,7 @@ impl Guest {
                 let (at, id, name, text) = wire::read_text(m.body).unwrap();
                 if m.sequence == self.expected {
                     self.expected += 1;
-                    let _ = link.chat.send(ChatLine { at, seat: m.seat, name: name.to_owned(), text: text.to_owned() });
+                    link.deliver(ChatLine { at, seat: m.seat, name: name.to_owned(), text: text.to_owned() }, own);
                     if m.seat == own && self.pending.as_ref().is_some_and(|p| p.0 == id) {
                         self.pending = None;
                         self.say(link, None);

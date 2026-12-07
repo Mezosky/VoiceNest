@@ -22,12 +22,13 @@ También puedes usar el flujo **VoiceNest para Windows** desde la pestaña **Act
 
 ## Primera llamada
 
-1. Ejecuta el instalador en ambos PCs y abre **VoiceNest** desde Inicio. El instalador usa la cuenta de Windows actual e incluye desinstalador. Los participantes solo necesitan la aplicación instalada.
+1. Ejecuta el instalador en ambos PCs y abre **VoiceNest** desde Inicio. Al abrir se ve una animación breve; un clic o una tecla la saltan. El instalador usa la cuenta de Windows actual e incluye desinstalador. Los participantes solo necesitan la aplicación instalada.
 2. En **Ajustes de audio** (el icono de deslizadores junto a tu nombre), elige tu nombre, micrófono, salida y perfil. La opción predeterminada usa los dispositivos de Windows.
 3. En un PC, pulsa **Crear sala**. En el otro, la sala aparece en la barra lateral bajo **En tu red**: pulsa su nombre para entrar, o el icono de actualizar para buscar de nuevo. También puedes pulsar la IP que el anfitrión ve arriba a la derecha para copiarla y usar **Unirse por IP** en el segundo PC.
 4. El anillo alrededor de un avatar indica actividad de voz. El botón de micrófono (o **Ctrl+M**) corta la transmisión de tus muestras de voz. El botón de salir cierra la sala para todos si eres el anfitrión. Para cambiar de dispositivo o perfil, sal y vuelve a entrar.
 
-5. Debajo de los avatares está el chat de la sala. Escribe y pulsa **Intro**. Si llega un mensaje mientras VoiceNest no está en primer plano, el icono de la barra de tareas parpadea y el título de la ventana muestra cuántos mensajes hay sin leer.
+5. Debajo de los avatares está el chat de la sala. Escribe y pulsa **Intro**. Si llega un mensaje mientras VoiceNest no está en primer plano, su botón de la barra de tareas parpadea y el título de la ventana muestra cuántos mensajes hay sin leer.
+6. Al minimizar, VoiceNest se retira a la bandeja del sistema (los iconos ocultos junto al reloj) y la llamada sigue. Un clic en el icono lo trae de vuelta; el botón derecho ofrece **Abrir VoiceNest** y **Salir**. Si llega un mensaje mientras está en la bandeja, vuelve minimizado a la barra de tareas y parpadea.
 
 Si Windows pregunta por el firewall, permite VoiceNest en la red **privada**. La máquina anfitriona escucha en **UDP 51084**; los invitados usan un puerto local efímero. Si la sala no aparece, prueba la conexión por IP. Una red de invitados con aislamiento entre clientes también puede impedir la conexión directa. Si Windows bloquea el micrófono, habilita el acceso para aplicaciones de escritorio en la configuración de privacidad.
 
@@ -52,4 +53,4 @@ El anfitrión conserva los últimos 200 mensajes y se los entrega a quien entra 
 
 VoiceNest usa un protocolo propio y todos los participantes deben usar VoiceNest. El transporte envía la voz y el chat sin cifrar y las salas son abiertas a los equipos que puedan alcanzar al anfitrión. El alcance de esta versión es una red local de confianza. Los perfiles y la selección de dispositivos duran hasta cerrar la aplicación.
 
-La idea de conversar dentro de la misma LAN se inspira en [LanVoice de jab0c](https://github.com/jab0c/LanVoice). El código Rust, el protocolo, la interfaz y el icono de VoiceNest se crearon para este proyecto. `assets/make_icon.py` regenera el icono del nido.
+La idea de conversar dentro de la misma LAN se inspira en [LanVoice de jab0c](https://github.com/jab0c/LanVoice). El código Rust, el protocolo, la interfaz y el icono de VoiceNest se crearon para este proyecto. El emblema y la animación de apertura se dibujan con vectores en `src/ui/bird.rs`; el icono de Windows es una captura de ese mismo dibujo.

@@ -1,4 +1,5 @@
 //! Identidad visual de VoiceNest: pinar al anochecer, paja y huevo de petirrojo.
+//! El emblema y la animación de apertura están en `bird.rs`.
 use eframe::egui::{
     self, pos2, vec2, Align2, CornerRadius, FontId, Painter, Pos2, Rect, Response, RichText,
     Sense, Shape, Stroke, Ui, Vec2,
@@ -17,7 +18,6 @@ pub const STRAW: C = C::from_rgb(228, 180, 94);
 pub const STRAW_DEEP: C = C::from_rgb(168, 118, 52);
 pub const EGG: C = C::from_rgb(128, 214, 205);
 pub const BERRY: C = C::from_rgb(235, 118, 102);
-const SHELL: C = C::from_rgb(244, 238, 222);
 const PLUMAGE: [C; 6] = [
     STRAW, EGG, C::from_rgb(232, 150, 122), C::from_rgb(166, 196, 124),
     C::from_rgb(178, 168, 232), C::from_rgb(132, 178, 226),
@@ -64,29 +64,7 @@ pub fn button(ui: &mut Ui, label: &str, primary: bool) -> bool {
         .stroke(Stroke::NONE).corner_radius(8).min_size(vec2(148.0, 36.0))).clicked()
 }
 
-/// El emblema: tres huevos a distinta altura, como niveles de voz, dentro de un nido.
-/// `assets/make_icon.py` dibuja la misma geometría para el icono de Windows.
-pub fn nest(p: &Painter, r: Rect) {
-    let s = r.width().min(r.height());
-    let at = |x: f32, y: f32| r.center() + vec2((x - 0.5) * s, (y - 0.5) * s);
-    for (x, ry, c) in [(0.32, 0.13, EGG), (0.5, 0.2, SHELL), (0.68, 0.155, EGG)] {
-        p.add(Shape::ellipse_filled(at(x, 0.54 - ry * 0.8), vec2(0.088, ry) * s, c));
-    }
-    let bowl = |k: f32| -> Vec<Pos2> {
-        (0..=24).map(|i| {
-            let a = std::f32::consts::PI * i as f32 / 24.0;
-            at(0.5 + 0.4 * k * a.cos(), 0.54 + 0.33 * k * a.sin())
-        }).collect()
-    };
-    p.add(Shape::convex_polygon(bowl(1.0), STRAW, Stroke::NONE));
-    for k in [0.7, 0.4] { p.add(Shape::line(bowl(k), Stroke::new(0.035 * s, STRAW_DEEP))); }
-    let twig = Stroke::new(0.06 * s, STRAW);
-    p.line_segment([at(0.07, 0.54), at(0.93, 0.54)], Stroke::new(0.075 * s, STRAW));
-    p.line_segment([at(0.13, 0.53), at(0.03, 0.41)], twig);
-    p.line_segment([at(0.87, 0.53), at(0.97, 0.41)], twig);
-}
-
-/// Tres barras: el glifo de las salas, eco de los huevos del emblema.
+/// Tres barras de nivel: el glifo de las salas.
 pub fn bars(p: &Painter, c: Pos2, size: f32, color: C) {
     for (i, h) in [0.42, 0.8, 0.56].into_iter().enumerate() {
         let x = c.x + (i as f32 - 1.0) * size * 0.3;
