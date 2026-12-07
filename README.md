@@ -27,6 +27,9 @@ VoiceNest does the obvious thing instead: one PC opens a room, the others see it
 - **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
 - **Notifications.** When someone writes while you are in the game, a small card pops up in the corner of the screen with who wrote and what they said. Click it to open VoiceNest. There is also an unread counter in the sidebar and a flashing taskbar button.
 - **Per-person volume.** Click an avatar to turn someone up or down, just for you.
+- **Room key and kick.** The host can set a key when opening a room, and can remove someone from it.
+- **Saved rooms.** Star a room you joined and it stays in the sidebar for next time.
+- **Profile photos.** Pick a picture and everyone in the room sees it instead of your initial.
 - **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
 - **Two birds.** When the app opens, one of them sings to the other. Click to skip it.
 
@@ -77,6 +80,12 @@ The installer works per user, needs no administrator rights and includes an unin
   <img src="docs/settings.png" width="620" alt="Audio settings: name, microphone, output and playback buffer">
 </p>
 
+**A private room.** When you create a room you can fill in **Clave (opcional)** (key). Rooms with a key show a padlock in the sidebar, and whoever clicks one is asked for the key before getting in. The key itself never travels over the network; see [Limits](#limits) for what it does and does not protect.
+
+**Rooms you come back to.** Inside a room you joined, click the star at the top right. The room then appears under **Guardadas** (saved) in the sidebar, and one click joins it even when the search does not find it. Saved rooms are remembered by the host's IP address, so if the host's PC gets a different address from the router, save it again. Hover a saved room and click the cross to forget it.
+
+**Your photo.** Click your own avatar at the bottom left and choose **Elegir foto…**. PNG, JPG, BMP, GIF and WebP work. The picture is cropped to a square and shrunk to 64 pixels, then sent to everyone in the room. **Quitar foto** goes back to your initial.
+
 **If the room does not appear:** the host sees their IP address at the top right of the room. Click it to copy it, then use **Unirse por IP** (join by IP) on the other PC.
 
 **Controls in a room**
@@ -86,6 +95,8 @@ The installer works per user, needs no administrator rights and includes an unin
 | Microphone button, or Ctrl+M | Stops sending your voice |
 | Exit button | Leaves the room. If you are the host, it closes the room for everyone |
 | Click someone's avatar | Sets how loud you hear that person, from silent to 200%. Only affects your PC |
+| Click someone's avatar, then **Expulsar de la sala** | Host only. Removes that person. Their PC cannot rejoin until the host opens the room again |
+| Star, top right | Guests only. Saves the room in the sidebar, or forgets it |
 | Text box, then Enter | Sends a chat message to the room |
 | Minimise | Moves VoiceNest to the system tray. Click the tray icon to bring it back; right-click for **Abrir VoiceNest** (open) and **Salir** (quit) |
 
@@ -120,6 +131,14 @@ Chat travels over the same UDP socket as voice and never touches a server. The h
 
 The host keeps the last 200 messages and hands them to anyone who joins later. Each PC also saves what it has seen in `%APPDATA%\VoiceNest\historial`, one text file per room name. Whoever opens a room with that name again opens it with its history. Delete the file to forget it.
 
+### Key, kick and photos
+
+A room with a key answers a join request with a random challenge tied to that guest's address. The guest replies with a SHA-256 of the challenge and the key, and the host compares. A reply overheard on the network cannot be reused from another machine. Kicking sends the guest a notice and blocks its IP address until the room is closed.
+
+A profile photo is 64 × 64 RGB pixels, about 12 KB, sent in 26 small datagrams. The host announces which photo each seat has; each PC asks for the pieces it is missing until the picture is complete and matches its fingerprint. Your photo is kept in `%APPDATA%\VoiceNest\foto.rgb` and saved rooms in `salas.txt` next to it.
+
+Older versions can still join rooms without a key; they just do not see photos.
+
 ### Interface
 
 The interface is built with egui. The window has no Windows frame: VoiceNest draws its own title bar, so you drag it from the top strip or from the logo, and resize it from the edges. The emblem and the opening animation are drawn as vectors on every frame in `src/ui/bird.rs`, so there are no images to decode, and the Windows icon is a capture of that same drawing. Outside a room the window only repaints when something happens.
@@ -130,14 +149,15 @@ The interface is built with egui. The window has no Windows frame: VoiceNest dra
 cargo test
 ```
 
-The tests cover protocol validation, mixing with out-of-order sequences and counter wrap-around, per-person volume, reading and writing chat history, a chat test where a latecomer receives the history, and a UDP test with a host and two guests on loopback. That last one checks relaying, no echo back to the sender, muting, round-trip time, a participant leaving and the room closing. The network code runs on any platform, so the tests do too.
+The tests cover protocol validation, rooms with a key, kicking, profile photos reaching every participant, mixing with out-of-order sequences and counter wrap-around, per-person volume, reading and writing chat history, a chat test where a latecomer receives the history, and a UDP test with a host and two guests on loopback. That last one checks relaying, no echo back to the sender, muting, round-trip time, a participant leaving and the room closing. The network code runs on any platform, so the tests do too.
 
 Physical audio has to be checked by hand, on two PCs with microphones and headphones.
 
 ## Limits
 
 - VoiceNest uses its own protocol. Everyone in the call needs VoiceNest.
-- Voice and chat are **not encrypted**, and a room is open to any machine that can reach the host. Use it on a local network you trust.
+- Voice and chat are **not encrypted**. A room key decides who can join; it does not hide the conversation from someone capturing traffic on the same network, and such a person could also try to guess a short key offline. Without a key, a room is open to any machine that can reach the host. Use VoiceNest on a local network you trust.
+- Kicking blocks an IP address, not a person: someone who changes PC or address can come back, so use a key as well if that matters.
 - Windows only. Device and buffer choices last until you close the app; your name is remembered.
 - No file sharing yet.
 

@@ -73,11 +73,17 @@ pub fn bars(p: &Painter, c: Pos2, size: f32, color: C) {
 
 pub fn plumage(seat: usize) -> C { PLUMAGE[seat % PLUMAGE.len()] }
 
-/// Avatar con la inicial. `glow` va de 0 a 1 y dibuja el anillo de quien habla.
-pub fn avatar(p: &Painter, c: Pos2, radius: f32, name: &str, seat: usize, glow: f32) {
+/// Avatar con la foto de perfil o, si no hay, la inicial. `glow` va de 0 a 1 y dibuja el anillo de quien habla.
+pub fn avatar(p: &Painter, c: Pos2, radius: f32, name: &str, seat: usize, glow: f32, photo: Option<&egui::TextureHandle>) {
     let color = plumage(seat);
     if glow > 0.01 {
         p.circle_stroke(c, radius + 3.0, Stroke::new((radius * 0.08).max(1.5), tint(EGG, glow)));
+    }
+    if let Some(photo) = photo {
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        p.add(egui::epaint::RectShape::filled(Rect::from_center_size(c, Vec2::splat(radius * 2.0)), radius, C::WHITE)
+            .with_texture(photo.id(), whole));
+        return;
     }
     p.circle_filled(c, radius, tint(color, 0.22));
     let mut initial = [0; 4];
@@ -86,7 +92,7 @@ pub fn avatar(p: &Painter, c: Pos2, radius: f32, name: &str, seat: usize, glow: 
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Mic, MicOff, Sliders, Leave, Refresh }
+pub enum Icon { Mic, MicOff, Sliders, Leave, Refresh, Lock, Star, StarOff, Close }
 
 pub fn icon(p: &Painter, c: Pos2, s: f32, kind: Icon, color: C) {
     let w = Stroke::new((s * 0.09).max(1.5), color);
@@ -114,6 +120,31 @@ pub fn icon(p: &Painter, c: Pos2, s: f32, kind: Icon, color: C) {
             p.add(Shape::line(vec![at(-0.02, -0.34), at(-0.34, -0.34), at(-0.34, 0.34), at(-0.02, 0.34)], w));
             p.line_segment([at(-0.1, 0.0), at(0.38, 0.0)], w);
             p.add(Shape::line(vec![at(0.2, -0.18), at(0.38, 0.0), at(0.2, 0.18)], w));
+        }
+        Icon::Lock => {
+            p.rect_filled(Rect::from_center_size(at(0.0, 0.14), vec2(0.58, 0.44) * s), s * 0.08, color);
+            p.add(Shape::line(arc(at(0.0, -0.1), 0.19, 180.0, 360.0), w));
+            p.line_segment([at(-0.19, -0.1), at(-0.19, 0.0)], w);
+            p.line_segment([at(0.19, -0.1), at(0.19, 0.0)], w);
+        }
+        Icon::Star | Icon::StarOff => {
+            let points: Vec<Pos2> = (0..10).map(|i| {
+                let a = (-90.0 + 36.0 * i as f32).to_radians();
+                c + vec2(a.cos(), a.sin()) * s * if i % 2 == 0 { 0.42 } else { 0.18 }
+            }).collect();
+            if kind == Icon::Star {
+                // Una estrella no es convexa: se rellena como abanico desde el centro.
+                let mut mesh = egui::Mesh::default();
+                mesh.colored_vertex(c, color);
+                for point in &points { mesh.colored_vertex(*point, color); }
+                for i in 0..10 { mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 10); }
+                p.add(mesh);
+            }
+            p.add(Shape::closed_line(points, Stroke::new(w.width * 0.8, color)));
+        }
+        Icon::Close => {
+            p.line_segment([at(-0.24, -0.24), at(0.24, 0.24)], w);
+            p.line_segment([at(-0.24, 0.24), at(0.24, -0.24)], w);
         }
         Icon::Refresh => {
             p.add(Shape::line(arc(c, 0.32, -50.0, 230.0), w));

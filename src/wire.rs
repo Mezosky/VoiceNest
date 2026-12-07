@@ -20,6 +20,23 @@ pub const TEXT: u8 = 13;
 pub const HEAD: u8 = 14;
 pub const SYNC: u8 = 15;
 pub const TEXT_LIMIT: usize = 400;
+/// Clave de sala: LOCKED (el anfitrión pide clave y manda un reto), ENTER (el invitado responde con
+/// la prueba y su nombre) y DENIED (la prueba no coincide). La clave nunca viaja por la red.
+pub const LOCKED: u8 = 16;
+pub const ENTER: u8 = 17;
+pub const DENIED: u8 = 18;
+/// El anfitrión sacó a esta persona de la sala.
+pub const KICKED: u8 = 19;
+/// Fotos de perfil: FACE lleva un trozo, FACES dice qué foto tiene cada asiento
+/// y WANT pide los trozos que faltan.
+pub const FACE: u8 = 20;
+pub const FACES: u8 = 21;
+pub const WANT: u8 = 22;
+/// Una foto de perfil es un cuadrado de este lado en RGB, sin comprimir.
+pub const FACE_SIDE: usize = 64;
+pub const FACE_BYTES: usize = FACE_SIDE * FACE_SIDE * 3;
+pub const CHUNK: usize = 480;
+pub const CHUNKS: usize = FACE_BYTES.div_ceil(CHUNK);
 const HEADER: usize = 18;
 
 #[derive(Clone, Copy)]
@@ -56,6 +73,12 @@ pub fn decode(data: &[u8]) -> Option<Message<'_>> {
         SAY => text(body).is_some(),
         TEXT => read_text(body).is_some(),
         HEAD => body.len() == 4,
+        LOCKED => body.len() == 8,
+        ENTER => body.len() > 32 && name(&body[32..]).is_some(),
+        DENIED | KICKED => body.is_empty(),
+        FACE => read_face(body).is_some(),
+        FACES => body.len() == SEATS * 4,
+        WANT => body.len() == 4,
         _ => false,
     };
     valid.then(|| Message {
@@ -91,6 +114,41 @@ pub fn read_text(body: &[u8]) -> Option<(u64, u32, &str, &str)> {
     let at = u64::from_le_bytes(body[..8].try_into().unwrap());
     let id = u32::from_le_bytes(body[8..12].try_into().unwrap());
     Some((at, id, author, text(&body[13 + len..])?))
+}
+
+/// La prueba de que se conoce la clave, atada al reto que el anfitrión dio a este invitado.
+pub fn proof(password: &str, challenge: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::new().chain_update(b"VoiceNest clave").chain_update(challenge).chain_update(password.as_bytes()).finalize().into()
+}
+
+/// El reto para un invitado: depende de un secreto de la sala, de su dirección y de su intento,
+/// así una prueba escuchada en la red no sirve desde otro equipo.
+pub fn challenge(secret: u64, src: std::net::SocketAddr, nonce: u64) -> [u8; 8] {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::new().chain_update(secret.to_le_bytes()).chain_update(src.to_string().as_bytes()).chain_update(nonce.to_le_bytes()).finalize();
+    hash[..8].try_into().unwrap()
+}
+
+/// Identifica una foto por su contenido; 0 queda reservado para "sin foto".
+pub fn face_id(pixels: &[u8]) -> u32 {
+    pixels.iter().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)).max(1)
+}
+
+/// Cuerpo de FACE: id de la foto, número de trozo y sus bytes. Con id 0 y sin bytes significa "sin foto".
+pub fn face_body(id: u32, index: usize, pixels: &[u8]) -> Vec<u8> {
+    let mut body = id.to_le_bytes().to_vec();
+    body.push(index as u8);
+    body.extend_from_slice(pixels.get(index * CHUNK..(index * CHUNK + CHUNK).min(pixels.len())).unwrap_or(&[]));
+    body
+}
+
+pub fn read_face(body: &[u8]) -> Option<(u32, usize, &[u8])> {
+    let id = u32::from_le_bytes(body.get(..4)?.try_into().unwrap());
+    let (index, data) = (*body.get(4)? as usize, &body[5..]);
+    let whole = if id == 0 { index == 0 && data.is_empty() }
+        else { index < CHUNKS && data.len() == (FACE_BYTES - index * CHUNK).min(CHUNK) };
+    whole.then_some((id, index, data))
 }
 
 pub fn parse_roster(mut data: &[u8]) -> Option<Vec<(u8, String)>> {
@@ -133,6 +191,30 @@ mod tests {
         out[..4].copy_from_slice(b"VN02");
         assert!(decode(&out[..n]).is_none());
         for len in 0..HEADER { assert!(decode(&out[..len]).is_none()); }
+    }
+    #[test]
+    fn a_face_travels_in_chunks_and_the_proof_depends_on_key_and_challenge() {
+        let pixels: Vec<u8> = (0..FACE_BYTES).map(|i| (i * 7) as u8).collect();
+        let (id, mut out, mut copy) = (face_id(&pixels), [0; MAX], Vec::new());
+        for index in 0..CHUNKS {
+            let n = encode(&mut out, Message { kind: FACE, key: 1, seat: 2, sequence: 0, body: &face_body(id, index, &pixels) });
+            let (got, at, data) = read_face(decode(&out[..n]).unwrap().body).unwrap();
+            assert_eq!((got, at), (id, index));
+            copy.extend_from_slice(data);
+        }
+        assert_eq!(copy, pixels);
+        // Un trozo de tamaño equivocado, uno fuera de rango y un "sin foto" con bytes no pasan.
+        for bad in [&face_body(id, 0, &pixels)[..100], &[1, 0, 0, 0, CHUNKS as u8, 9], &[0, 0, 0, 0, 0, 9]] {
+            let n = encode(&mut out, Message { kind: FACE, key: 1, seat: 2, sequence: 0, body: bad });
+            assert!(decode(&out[..n]).is_none());
+        }
+        assert!(read_face(&face_body(0, 0, &[])).is_some());
+        let src = "192.168.1.5:4000".parse().unwrap();
+        let reto = challenge(7, src, 1);
+        assert_eq!(proof("nido", &reto), proof("nido", &reto));
+        assert_ne!(proof("nido", &reto), proof("Nido", &reto));
+        assert_ne!(proof("nido", &reto), proof("nido", &challenge(7, "192.168.1.6:4000".parse().unwrap(), 1)));
+        assert_ne!(reto, challenge(8, src, 1));
     }
     #[test]
     fn chat_text_round_trips_and_rejects_control_characters() {

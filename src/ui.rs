@@ -1,4 +1,5 @@
 mod bird;
+mod photo;
 mod style;
 mod toast;
 mod tray;
@@ -8,12 +9,13 @@ use style::*;
 use crate::audio::{self, Audio};
 use crossbeam_channel::{bounded, Receiver};
 use eframe::egui::{self, Frame};
-use std::net::{IpAddr, SocketAddr};
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use voicenest::history;
-use voicenest::room::{self, ChatLine, Role, Session, Status};
+use voicenest::room::{self, ChatLine, Face, Role, Session, Status};
 use voicenest::SEATS;
 
 const ICON: &[u8] = include_bytes!("../assets/icon.rgba");
@@ -21,10 +23,10 @@ pub fn icon() -> egui::IconData { egui::IconData { rgba: ICON.to_vec(), width: 6
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page { Lobby, Create, Join, Settings, Room }
-type Found = Result<Vec<(SocketAddr, String)>, String>;
+type Found = Result<Vec<(SocketAddr, String, bool)>, String>;
 
 pub struct App {
-    page: Page, name: String, title: String, ip: String, rooms: Vec<(SocketAddr,String)>,
+    page: Page, name: String, title: String, ip: String, rooms: Vec<(SocketAddr, String, bool)>,
     searching: Option<Receiver<Found>>, error: String, input: String, output: String,
     inputs: Vec<String>, outputs: Vec<String>, delay: usize, muted: bool,
     audio: Option<Audio>, session: Option<Session>, audio_errors: Option<Receiver<String>>,
@@ -35,6 +37,16 @@ pub struct App {
     heard: [String; SEATS],
     /// Archivo del historial de la sala actual y hora del último mensaje ya guardado.
     log: Option<(PathBuf, u64)>,
+    /// La clave escrita en el formulario; vacía si la sala no lleva.
+    key: String,
+    /// A qué sala se intentó entrar por última vez, para volver a pedir la clave si hizo falta.
+    target: Option<SocketAddr>,
+    /// Salas guardadas: IP y nombre, tal como están en `salas.txt`.
+    saved: Vec<(Ipv4Addr, String)>,
+    /// La foto de perfil propia, la elección en curso y las texturas de las fotos ya vistas.
+    face: Option<Face>,
+    picking: Option<Receiver<Result<Vec<u8>, String>>>,
+    photos: HashMap<u32, egui::TextureHandle>,
     _tray: Option<tray::Tray>,
     updater: update::Updater,
     /// Segundos de la entrada de egui en que empezó la apertura; `None` cuando ya terminó.
@@ -53,6 +65,19 @@ fn first_name() -> String {
         .unwrap_or_else(|| BIRDS[rand::random::<usize>() % BIRDS.len()].to_owned())
 }
 
+fn load_saved() -> Vec<(Ipv4Addr, String)> {
+    let text = data_dir().and_then(|dir| std::fs::read_to_string(dir.join("salas.txt")).ok()).unwrap_or_default();
+    text.lines().filter_map(|line| { let (ip, name) = line.split_once('\t')?; Some((ip.parse().ok()?, name.to_owned())) }).take(12).collect()
+}
+
+fn store(file: &str, bytes: Option<&[u8]>) {
+    let Some(dir) = data_dir() else { return };
+    let _ = match bytes {
+        Some(bytes) => std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(file), bytes)),
+        None => std::fs::remove_file(dir.join(file)),
+    };
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply(&cc.egui_ctx);
@@ -65,6 +90,8 @@ impl App {
             ips: Vec::new(), counts: [0; SEATS], spoke: [None; SEATS],
             glow: [0.0; SEATS], copied: None, ctx: cc.egui_ctx.clone(),
             chat: Vec::new(), draft: String::new(), unread: 0, titled: 0, log: None, heard: Default::default(),
+            key: String::new(), target: None, saved: load_saved(), picking: None, photos: HashMap::new(),
+            face: data_dir().and_then(|dir| std::fs::read(dir.join("foto.rgb")).ok()).and_then(room::face),
             _tray: tray::Tray::new(cc, ICON.to_vec()),
             updater: update::Updater::start(&cc.egui_ctx),
             splash: Some(f64::NAN),
@@ -87,6 +114,7 @@ impl App {
         let hosting = matches!(&role, Role::Host { .. });
         // Quien abre la sala aporta el historial que guardó de las veces anteriores.
         self.log = match &role { Role::Host { room, .. } => history_file(room).map(|path| (path, 0)), _ => None };
+        self.target = match &role { Role::Guest { host, .. } => Some(*host), _ => None };
         self.chat = self.log.as_ref().map(|(path, _)| history::load(path)).unwrap_or_default();
         if let (Some((_, saved)), Some(last)) = (&mut self.log, self.chat.last()) { *saved = last.at; }
         let result = (|| -> anyhow::Result<_> {
@@ -97,6 +125,7 @@ impl App {
                 tray::alert();
             })))?;
             s.audio.meters.muted.store(self.muted, Relaxed);
+            s.set_face(self.face.clone());
             let (tx, rx) = bounded(2);
             let audio = Audio::start(s.audio.clone(), &self.input, &self.output, self.delay, tx)?;
             Ok((s, audio, rx))
@@ -127,6 +156,54 @@ impl App {
         self.audio.take(); self.session.take(); self.audio_errors = None;
         self.chat.clear(); self.draft.clear(); self.unread = 0; self.log = None;
         self.page = Page::Lobby; self.search();
+    }
+
+    /// Entra a una sala de la lista. Si pide clave, el formulario se abre solo al saberlo.
+    fn join(&mut self, host: SocketAddr) {
+        self.key.clear();
+        self.open(Role::guest(host));
+    }
+
+    /// Guarda la sala en la que se está como invitado, o la quita si ya estaba.
+    fn toggle_saved(&mut self, name: &str) {
+        let Some(IpAddr::V4(ip)) = self.target.map(|host| host.ip()) else { return };
+        match self.saved.iter().position(|(saved, _)| *saved == ip) {
+            Some(index) => { self.saved.remove(index); }
+            None => { self.saved.truncate(11); self.saved.insert(0, (ip, name.to_owned())); }
+        }
+        self.write_saved();
+    }
+
+    fn write_saved(&self) {
+        let text: String = self.saved.iter().map(|(ip, name)| format!("{ip}\t{name}\n")).collect();
+        store("salas.txt", Some(text.as_bytes()));
+    }
+
+    fn is_saved(&self) -> bool { self.target.is_some_and(|host| self.saved.iter().any(|(ip, _)| IpAddr::V4(*ip) == host.ip())) }
+
+    /// Abre el selector de archivos en otro hilo para no congelar la ventana ni la voz.
+    fn pick_photo(&mut self) {
+        if self.picking.is_some() { return; }
+        let (tx, rx) = bounded(1); self.picking = Some(rx);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            if let Some(result) = photo::pick() { let _ = tx.send(result); }
+            ctx.request_repaint();
+        });
+    }
+
+    fn set_photo(&mut self, face: Option<Face>) {
+        store("foto.rgb", face.as_ref().map(|face| face.1.as_slice()));
+        if let Some(room) = &self.session { room.set_face(face.clone()); }
+        self.face = face;
+    }
+
+    /// La textura de una foto; se crea la primera vez que se ve.
+    fn photo(&mut self, face: &Option<Face>) -> Option<egui::TextureHandle> {
+        let (id, pixels) = face.as_ref()?;
+        let side = voicenest::FACE_SIDE;
+        Some(self.photos.entry(*id).or_insert_with(|| self.ctx.load_texture(format!("foto {id}"),
+            egui::ColorImage::from_rgb([side, side], pixels), egui::TextureOptions::LINEAR)).clone())
     }
 
     fn home(&self) -> Page { if self.session.is_some() { Page::Room } else { Page::Lobby } }
@@ -236,10 +313,22 @@ impl eframe::App for App {
             self.searching = None;
             match found { Ok(rooms) => self.rooms = rooms, Err(err) => self.error = err }
         }
+        match self.picking.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(Ok(pixels))) => { self.picking = None; self.set_photo(room::face(pixels)); }
+            Some(Ok(Err(err))) => { self.picking = None; self.error = err; }
+            Some(Err(crossbeam_channel::TryRecvError::Disconnected)) => self.picking = None,
+            _ => {}
+        }
         let mut s = self.session.as_ref().map(|v| v.status.lock().unwrap().clone()).unwrap_or_default();
         let audio_error = self.audio_errors.as_ref().and_then(|r| r.try_recv().ok());
         if let Some(err) = audio_error.or_else(|| s.error.clone()) {
-            self.leave(); self.error = err; s = Status::default();
+            self.leave(); s = Status::default();
+            // Si la sala pide clave o la que se dio no vale, el formulario se abre con su IP ya puesta.
+            if let (true, Some(host)) = (err == room::NEEDS_KEY || err == room::WRONG_KEY, self.target) {
+                self.ip = host.ip().to_string();
+                self.page = Page::Join;
+            }
+            self.error = err;
         }
         if let Some(room) = &self.session {
             for (i, counter) in self.counts.iter_mut().enumerate() {
