@@ -1,56 +1,137 @@
-# VoiceNest
+<p align="center">
+  <img src="docs/icon.png" width="112" alt="VoiceNest icon: a small bird perched on a nest">
+</p>
 
-Aplicación de voz en español para una LAN de confianza. Un PC abre la sala y hasta siete más pueden entrar desde la misma red. La interfaz de escritorio en Rust es deliberadamente mínima: las salas de la red y sus participantes en la barra lateral, un anillo alrededor de quien habla y dos controles, micrófono y salir.
+<h1 align="center">VoiceNest</h1>
 
-## Generar el instalador en Windows
+<p align="center">Voice rooms and chat for people on the same local network. No accounts, no servers, no internet.</p>
 
-Esta entrega contiene el proyecto fuente. Para generar el ejecutable necesitas Windows 10/11 x64 con estas herramientas:
+<p align="center">
+  <img src="docs/room.png" width="760" alt="A VoiceNest room: five people, one of them speaking, and the room chat">
+</p>
 
-1. Visual Studio Build Tools 2022, con la carga de trabajo **Desarrollo para el escritorio con C++** y el SDK de Windows.
-2. [Rust estable](https://rustup.rs/) con la cadena de herramientas `stable-x86_64-pc-windows-msvc`.
-3. [Inno Setup 6](https://jrsoftware.org/isdl.php), versión 6.3 o posterior.
+## Why this exists
 
-Descomprime el proyecto y abre PowerShell en la carpeta que contiene `Cargo.toml`. Ejecuta:
+You are at a LAN party. Everyone is in the same house, on the same switch, wearing headsets so the game sounds right. Your friend is three metres away and you cannot hear a word they say.
+
+So you all join a voice call. Your voice now leaves the room, travels to a data centre in another country, and comes back to the person sitting next to you, a little late and a little compressed. It needs an account each, an internet connection that the eight of you are already using to download a 60 GB patch, and somebody to remember the invite link. When the router drops the uplink, the call dies even though every PC can still see every other PC.
+
+The traditional fixes are not better. Shouting works until the neighbours object. Taking one ear off the headset works until someone gets flanked from that side. Old-school LAN voice tools want a dedicated server, a port forward and a config file.
+
+VoiceNest does the obvious thing instead: one PC opens a room, the others see it appear and click it. Audio goes straight across the LAN in 5 ms frames. That is the whole product.
+
+## What you get
+
+- **Rooms that find themselves.** Open rooms show up in the sidebar of every PC on the network. Up to eight people per room.
+- **Low-latency voice.** Uncompressed 48 kHz audio in 5 ms frames, with a 5, 10 or 20 ms playback buffer depending on your network.
+- **Room chat with history.** Text travels over the same connection as voice. Latecomers get the last 200 messages.
+- **Notifications.** An unread counter in the sidebar and the window title, and a flashing taskbar button when someone writes while you are in the game.
+- **Stays out of the way.** Minimise it and it moves to the system tray while the call continues. Ctrl+M mutes.
+- **A bird.** It waves at you with a megaphone when the app opens. Click to skip it.
+
+<p align="center">
+  <img src="docs/splash.gif" width="300" alt="Opening animation: a bird rises from the nest, flaps and calls through a megaphone">
+  <img src="docs/lobby.png" width="460" alt="The start screen with Create room and Join by IP">
+</p>
+
+The interface is in Spanish. The labels quoted below are the ones you will see on screen.
+
+## Get it
+
+VoiceNest runs on Windows 10 and 11, x64.
+
+**From GitHub Actions.** Open the **Actions** tab, pick the latest **VoiceNest para Windows** run and download the **VoiceNest-Windows-x64** artifact. It contains `VoiceNest-Setup-x64.exe`.
+
+**From source.** You need:
+
+1. Visual Studio Build Tools 2022 with the **Desktop development with C++** workload and the Windows SDK.
+2. [Stable Rust](https://rustup.rs/) with the `stable-x86_64-pc-windows-msvc` toolchain.
+3. [Inno Setup 6](https://jrsoftware.org/isdl.php), version 6.3 or later.
+
+Then, in PowerShell, from the folder that contains `Cargo.toml`:
 
 ```powershell
 .\build-windows.ps1
 ```
 
-El script resuelve las dependencias, genera `Cargo.lock` en la primera ejecución, ejecuta las pruebas, compila en modo release y empaqueta **dist/VoiceNest-Setup-x64.exe**. Conserva el lockfile para repetir la misma resolución de dependencias. Si Inno Setup está en otra ubicación, pasa `-IsccPath 'C:\ruta\a\ISCC.exe'`.
+The script resolves dependencies, runs the tests, builds in release mode and packages `dist/VoiceNest-Setup-x64.exe`. It generates `Cargo.lock` on the first run; keep that file to repeat the same dependency resolution. If Inno Setup lives somewhere else, pass `-IsccPath 'C:\path\to\ISCC.exe'`.
 
-También puedes usar el flujo **VoiceNest para Windows** desde la pestaña **Actions** en un repositorio que contenga este proyecto. Compila en Windows, instala el paquete en una carpeta temporal, compara el binario instalado con el compilado y prueba la desinstalación. El artefacto **VoiceNest-Windows-x64** contiene el instalador y el lockfile utilizado.
+The installer works per user, needs no administrator rights and includes an uninstaller.
 
-## Primera llamada
+## Your first call
 
-1. Ejecuta el instalador en ambos PCs y abre **VoiceNest** desde Inicio. Al abrir se ve una animación breve; un clic o una tecla la saltan. El instalador usa la cuenta de Windows actual e incluye desinstalador. Los participantes solo necesitan la aplicación instalada.
-2. En **Ajustes de audio** (el icono de deslizadores junto a tu nombre), elige tu nombre, micrófono, salida y perfil. La opción predeterminada usa los dispositivos de Windows.
-3. En un PC, pulsa **Crear sala**. En el otro, la sala aparece en la barra lateral bajo **En tu red**: pulsa su nombre para entrar, o el icono de actualizar para buscar de nuevo. También puedes pulsar la IP que el anfitrión ve arriba a la derecha para copiarla y usar **Unirse por IP** en el segundo PC.
-4. El anillo alrededor de un avatar indica actividad de voz. El botón de micrófono (o **Ctrl+M**) corta la transmisión de tus muestras de voz. El botón de salir cierra la sala para todos si eres el anfitrión. Para cambiar de dispositivo o perfil, sal y vuelve a entrar.
+1. Install VoiceNest on every PC and open it from the Start menu.
+2. Click the sliders icon next to your name to open **Ajustes de audio** (audio settings). Set your name, microphone, output and buffer. The defaults use the Windows default devices.
+3. On one PC, click **Crear sala** (create room).
+4. On the others, the room appears in the sidebar under **En tu red** (on your network). Click its name to join. The refresh icon searches again.
+5. Talk. A ring lights up around whoever is speaking.
 
-5. Debajo de los avatares está el chat de la sala. Escribe y pulsa **Intro**. Si llega un mensaje mientras VoiceNest no está en primer plano, su botón de la barra de tareas parpadea y el título de la ventana muestra cuántos mensajes hay sin leer.
-6. Al minimizar, VoiceNest se retira a la bandeja del sistema (los iconos ocultos junto al reloj) y la llamada sigue. Un clic en el icono lo trae de vuelta; el botón derecho ofrece **Abrir VoiceNest** y **Salir**. Si llega un mensaje mientras está en la bandeja, vuelve minimizado a la barra de tareas y parpadea.
+<p align="center">
+  <img src="docs/settings.png" width="620" alt="Audio settings: name, microphone, output and playback buffer">
+</p>
 
-Si Windows pregunta por el firewall, permite VoiceNest en la red **privada**. La máquina anfitriona escucha en **UDP 51084**; los invitados usan un puerto local efímero. Si la sala no aparece, prueba la conexión por IP. Una red de invitados con aislamiento entre clientes también puede impedir la conexión directa. Si Windows bloquea el micrófono, habilita el acceso para aplicaciones de escritorio en la configuración de privacidad.
+**If the room does not appear:** the host sees their IP address at the top right of the room. Click it to copy it, then use **Unirse por IP** (join by IP) on the other PC.
 
-## Ruta de audio y latencia
+**Controls in a room**
 
-- CPAL abre el micrófono y la salida mediante WASAPI. VoiceNest usa el formato predeterminado de cada dispositivo, mezcla los canales de entrada a mono y adapta la frecuencia de muestreo a 48 kHz. Solicita un período de 5 ms cuando el dispositivo informa un rango compatible y admite volver al búfer predeterminado.
-- Cada datagrama de voz lleva 240 muestras PCM de 16 bits, un número de secuencia y la identificación del hablante. Son 5 ms de audio y aproximadamente 0,77 Mbit/s de carga PCM por flujo. El anfitrión reenvía las voces a los demás participantes.
-- El receptor reordena cada flujo por separado y mezcla las voces para reproducirlas. El perfil predeterminado **Ethernet** reserva 10 ms para variaciones de llegada. **Ethernet mínimo** permite probar con una sola trama (5 ms), y **Wi-Fi** reserva 20 ms. El perfil de 5 ms tiene menos margen ante paquetes tardíos. Las colas están acotadas y el hilo de audio no espera a operaciones de red.
-- Bajo los controles de la sala se muestran el RTT y el búfer; al pasar el cursor aparecen el resto de medidas. **RTT** mide la ida y vuelta del cliente al anfitrión. **Bloques de audio** muestra cuántos milisegundos de muestras contenía la última entrega del micrófono y de la salida de Windows. **Tramas ausentes** cuenta los intervalos de reproducción en los que faltó la trama esperada de un hablante. **Descartes locales** cuenta la saturación de las colas de audio y las capturas que llegaron demasiado tarde al envío.
+| Control | What it does |
+| --- | --- |
+| Microphone button, or Ctrl+M | Stops sending your voice |
+| Exit button | Leaves the room. If you are the host, it closes the room for everyone |
+| Text box, then Enter | Sends a chat message to the room |
+| Minimise | Moves VoiceNest to the system tray. Click the tray icon to bring it back; right-click for **Abrir VoiceNest** (open) and **Salir** (quit) |
 
-La latencia de micrófono a auriculares incluye captura, empaquetado, red, búfer y salida. Para medirla, registra en dos canales de una misma interfaz un pulso de referencia y la salida del PC receptor. Divide la diferencia en muestras por la frecuencia de la grabación. Compara al menos 30 pulsos por perfil e informa mediana y percentil 95, junto con los dispositivos utilizados. Esta entrega no incluye mediciones físicas.
+To change device or buffer, leave the room and join again.
 
-## Chat e historial
+## Troubleshooting
 
-El chat viaja por el mismo socket UDP que la voz y no pasa por ningún servidor. El anfitrión numera los mensajes y los reenvía; cada invitado repite su mensaje con cada latido hasta verlo publicado y pide los números que le falten, así que una pérdida de paquetes retrasa un mensaje pero no lo pierde ni lo duplica. Un mensaje ocupa hasta 400 bytes.
+- **Windows Firewall asks for permission.** Allow VoiceNest on **private** networks. The host listens on **UDP 51084**; guests use a temporary local port.
+- **The room never shows up, even by IP.** Guest Wi-Fi networks often isolate clients from each other, which blocks direct connections. Use the main network.
+- **Nobody hears you.** Check that Windows allows desktop apps to use the microphone, under Privacy settings.
+- **Audio crackles on Wi-Fi.** Switch the buffer to **Wi-Fi · 20 ms**.
 
-El anfitrión conserva los últimos 200 mensajes y se los entrega a quien entra más tarde. Cada PC guarda además lo que ha visto en `%APPDATA%\VoiceNest\historial`, un archivo de texto por nombre de sala, y quien vuelve a abrir una sala con ese nombre la abre con su historial. Borra el archivo para olvidarlo.
+## How it works
 
-## Pruebas y alcance
+### Audio path and latency
 
-`cargo test` incluye validación del protocolo, mezcla con secuencias desordenadas y desbordamiento del contador, lectura y escritura del historial, una prueba de chat con historial para quien entra tarde, y una prueba UDP con un anfitrión y dos invitados en loopback. Comprueba reenvío, ausencia de retorno al emisor, silenciamiento, RTT, salida de un participante y cierre de la sala. El audio físico se comprueba en dos PCs con micrófono y auriculares.
+- CPAL opens the microphone and the output through WASAPI. VoiceNest uses each device's default format, mixes input channels down to mono and resamples to 48 kHz. It asks for a 5 ms period when the device reports a compatible range, and falls back to the default buffer otherwise.
+- Each voice datagram carries 240 samples of 16-bit PCM, a sequence number and the speaker's seat. That is 5 ms of audio and about 0.77 Mbit/s of PCM per stream. The host relays each voice to the other participants.
+- The receiver reorders each stream separately and mixes the voices for playback. The default **Ethernet** profile reserves 10 ms for arrival jitter. **Mínimo** tries a single frame (5 ms) and has less margin for late packets. **Wi-Fi** reserves 20 ms. Queues are bounded and the audio thread never waits on the network.
+- The top right of a room shows the round-trip time and the buffer. Hover over it for the rest:
+  - **RTT**: round trip from the guest to the host.
+  - **Bloques de audio**: milliseconds of samples in the last delivery from the microphone and to the output.
+  - **Tramas ausentes**: playback intervals where a speaker's expected frame was missing.
+  - **Descartes locales**: audio queue overflows and captures that arrived too late to send.
 
-VoiceNest usa un protocolo propio y todos los participantes deben usar VoiceNest. El transporte envía la voz y el chat sin cifrar y las salas son abiertas a los equipos que puedan alcanzar al anfitrión. El alcance de esta versión es una red local de confianza. Los perfiles y la selección de dispositivos duran hasta cerrar la aplicación.
+Microphone-to-headphone latency includes capture, packetising, network, buffer and output. To measure it, record a reference pulse and the receiving PC's output on two channels of one audio interface, and divide the sample offset by the recording rate. Compare at least 30 pulses per profile and report the median and the 95th percentile along with the devices used. This repository does not include physical measurements.
 
-La idea de conversar dentro de la misma LAN se inspira en [LanVoice de jab0c](https://github.com/jab0c/LanVoice). El código Rust, el protocolo, la interfaz y el icono de VoiceNest se crearon para este proyecto. El emblema y la animación de apertura se dibujan con vectores en `src/ui/bird.rs`; el icono de Windows es una captura de ese mismo dibujo.
+### Chat and history
+
+Chat travels over the same UDP socket as voice and never touches a server. The host numbers the messages and relays them. Each guest repeats its message with every heartbeat until it sees it published, and asks for any numbers it is missing, so packet loss delays a message but neither loses nor duplicates it. A message can be up to 400 bytes.
+
+The host keeps the last 200 messages and hands them to anyone who joins later. Each PC also saves what it has seen in `%APPDATA%\VoiceNest\historial`, one text file per room name. Whoever opens a room with that name again opens it with its history. Delete the file to forget it.
+
+### Interface
+
+The interface is built with egui. The emblem and the opening animation are drawn as vectors on every frame in `src/ui/bird.rs`, so there are no images to decode, and the Windows icon is a capture of that same drawing. Outside a room the window only repaints when something happens.
+
+## Tests
+
+```powershell
+cargo test
+```
+
+The tests cover protocol validation, mixing with out-of-order sequences and counter wrap-around, reading and writing chat history, a chat test where a latecomer receives the history, and a UDP test with a host and two guests on loopback. That last one checks relaying, no echo back to the sender, muting, round-trip time, a participant leaving and the room closing. The network code runs on any platform, so the tests do too.
+
+Physical audio has to be checked by hand, on two PCs with microphones and headphones.
+
+## Limits
+
+- VoiceNest uses its own protocol. Everyone in the call needs VoiceNest.
+- Voice and chat are **not encrypted**, and a room is open to any machine that can reach the host. Use it on a local network you trust.
+- Windows only. Device and buffer choices last until you close the app.
+- No file sharing yet.
+
+## Credits
+
+The idea of talking inside one LAN was inspired by [LanVoice by jab0c](https://github.com/jab0c/LanVoice). The Rust code, the protocol, the interface and the icon were written for this project.
